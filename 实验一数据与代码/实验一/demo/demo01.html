@@ -1,0 +1,46 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>d3 animation</title>
+    <script src="../build/d3.min.js"></script>
+    <style>
+        body {
+            display: flex;
+            justify-content: center;
+            padding: 5em 2em;
+        }
+    </style>
+</head>
+<body>
+<div id="main"></div>
+
+<script>
+    const circle = d3.select('#main')
+        .append('svg')
+        .attr('width', 300)
+        .attr('height', 100)
+        .append('circle')
+        .attr('r', 15)
+        .attr('cx', 20)
+        .attr('cy', 20);
+
+    async function darkCircle() {
+        await circle
+            .transition()
+            .duration(5000)
+            .attr('cx', 280)
+            .attr('cy', 80)
+            .transition()
+            .delay(1200)
+            .duration(5000)
+            .attr('cx', 20)
+            .attr('cy', 20)
+            .end();
+    }
+
+    darkCircle();
+</script>
+</body>
+</html>

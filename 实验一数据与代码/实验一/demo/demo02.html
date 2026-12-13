@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>d3 interaction</title>
+    <script src="../build/d3.min.js"></script>
+    <style>
+        body {
+            display: flex;
+            justify-content: center;
+            padding: 5em 2em;
+        }
+    </style>
+</head>
+<body>
+
+<div id="main"></div>
+
+<script>
+    const rectColors = [
+        "yellowgreen",
+        "cornflowerblue",
+        "seagreen",
+        "slateblue",
+    ];
+
+    // create and bind data to our rects
+    const rects = d3.select("#main")
+        .append("svg")
+        .attr("width", 500)
+        .attr("height", 200)
+        .selectAll(".rect")
+        .data(rectColors)
+        .enter()
+        .append("rect")
+        .attr("height", 100)
+        .attr("width", 100)
+        .attr("x", (d, i) => i * 110)
+        .attr("fill", "lightgrey");
+
+    // create mouse event listeners
+    rects
+        .on("mousemove", function(datum) {
+            d3.select(this).style("fill", datum);
+        })
+        .on("mouseout", function() {
+            d3.select(this).style("fill", "lightgrey");
+        });
+
+    // destroy mouse events after 3 seconds
+    setTimeout(() => {
+        rects
+            .dispatch("mouseout")
+            .on("mousemove", null)
+            .on("mouseout", null);
+    }, 3000);
+
+</script>
+</body>
+</html>
