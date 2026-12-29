@@ -56,6 +56,7 @@ nodes["community"] = nodes.uid.map(partition).astype("Int64")
 comm_out = nodes[["uid", "community"]].dropna(subset=["community"])
 comm_out["community"] = comm_out["community"].astype(int)
 comm_out.to_csv(OUT / "communities_B.csv", index=False, encoding="utf-8-sig")
+comm_out.to_csv(A_DATA / "communities_B.csv", index=False, encoding="utf-8-sig")
 print(f"  已导出 {len(comm_out)} 个节点到 communities_B.csv")
 
 # 3. 偏差字段
