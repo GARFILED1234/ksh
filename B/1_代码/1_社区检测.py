@@ -1,3 +1,4 @@
+
 # -*- coding: utf-8 -*-
 """
 Louvain 社区检测、偏差网络聚类检验、偏差双重性分析。
@@ -43,12 +44,14 @@ partitions = []
 for seed in range(10):
     p = community_louvain.best_partition(UG, random_state=seed)
     partitions.append(p)
+
 ari_scores = []
 for i in range(len(partitions)):
     for j in range(i + 1, len(partitions)):
         ari_scores.append(adjusted_rand_score(
             list(partitions[i].values()),
             list(partitions[j].values())))
+
 print(f"  两两 ARI 均值 = {np.mean(ari_scores):.4f}，范围 [{np.min(ari_scores):.4f}, {np.max(ari_scores):.4f}]")
 
 nodes["community"] = nodes.uid.map(partition).astype("Int64")
@@ -63,9 +66,11 @@ print(f"  已导出 {len(comm_out)} 个节点到 communities_B.csv")
 valid = nodes[nodes.perceived_popularity.notna() & nodes.perceived_decile.notna()].copy()
 print(f"\n[偏差样本] {len(valid)} 人有感知数据")
 
-valid["deg_group"] = pd.cut(valid.indegree,
+valid["deg_group"] = pd.cut(
+    valid.indegree,
     bins=[-0.5, 0.5, 2.5, 4.5, 10.5],
-    labels=["0(孤立)", "1-2(低)", "3-4(中)", "5+(高)"])
+    labels=["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]
+)
 
 # 4. 自拟问题2：偏差的网络聚类（置换检验）
 print("\n[自拟问题2] 偏差是否在网络中聚类")
@@ -82,10 +87,15 @@ for u, v in UG.edges():
         adj[i, j] = adj[j, i] = 1
 
 bias_map = valid.set_index("uid")
-bias_pop = np.array([bias_map.loc[u, "bias_popularity"] if u in bias_map.index else np.nan
-                     for u in sub_nodes])
-bias_cent = np.array([bias_map.loc[u, "bias_betweenness"] if u in bias_map.index else np.nan
-                      for u in sub_nodes])
+bias_pop = np.array([
+    bias_map.loc[u, "bias_popularity"] if u in bias_map.index else np.nan
+    for u in sub_nodes
+])
+bias_cent = np.array([
+    bias_map.loc[u, "bias_betweenness"] if u in bias_map.index else np.nan
+    for u in sub_nodes
+])
+
 mask = ~np.isnan(bias_pop) & ~np.isnan(bias_cent)
 adj_v, bp_v, bc_v = adj[mask][:, mask], bias_pop[mask], bias_cent[mask]
 print(f"  有效网络节点：{mask.sum()}")
@@ -123,9 +133,12 @@ print(f"  中心性偏差：朋友间差异 {obs_cent:.3f}，随机期望 {np.me
 
 # 稳健性：班级内置换
 print("  稳健性（班级内置换）...")
-class_ids = [bias_map.loc[u, "class_id"] if u in bias_map.index else np.nan
-             for u in sub_nodes]
+class_ids = [
+    bias_map.loc[u, "class_id"] if u in bias_map.index else np.nan
+    for u in sub_nodes
+]
 class_ids = np.array(class_ids)[mask]
+
 rand_cent_within = []
 for _ in range(500):
     rc = bc_v.copy()
@@ -134,6 +147,7 @@ for _ in range(500):
         if len(idx) > 1:
             rc[idx] = RNG.permutation(rc[idx])
     rand_cent_within.append(edge_diffs(adj_v, rc))
+
 p_cent_within = (np.sum(np.array(rand_cent_within) <= obs_cent) + 1) / (500 + 1)
 print(f"    中心性偏差（班级内置换）：p = {p_cent_within:.4f}")
 
@@ -158,20 +172,29 @@ print("\n[自拟问题3] 偏差双重性")
 r_dual, p_dual = spearmanr(valid.bias_popularity, valid.bias_betweenness)
 print(f"  流行度偏差 vs 中心性偏差：r = {r_dual:.4f}，p = {p_dual:.4f}")
 
-valid["pop_type"] = pd.cut(valid.bias_popularity, bins=[-100, -0.5, 0.5, 100],
-                           labels=["低估", "准确", "高估"])
-valid["cent_type"] = pd.cut(valid.bias_betweenness, bins=[-100, -0.5, 0.5, 100],
-                            labels=["低估", "准确", "高估"])
+valid["pop_type"] = pd.cut(
+    valid.bias_popularity,
+    bins=[-100, -0.5, 0.5, 100],
+    labels=["低估", "准确", "高估"]
+)
+valid["cent_type"] = pd.cut(
+    valid.bias_betweenness,
+    bins=[-100, -0.5, 0.5, 100],
+    labels=["低估", "准确", "高估"]
+)
+
 ct = pd.crosstab(valid.pop_type, valid.cent_type)
 consistent = np.diag(ct.values).sum() / ct.values.sum()
 both_over = ((valid.pop_type == "高估") & (valid.cent_type == "高估")).sum()
 both_under = ((valid.pop_type == "低估") & (valid.cent_type == "低估")).sum()
+
 print(f"  交叉表一致率：{consistent:.1%}，同高估 {both_over} 人，同低估 {both_under} 人")
 
 # 组间比例差异卡方检验
 print("  按入度分组（含卡方检验）：")
 contingency_data = []
-for grp in ["0(孤立)", "1-2(低)", "3-4(中)", "5+(高)"]:
+
+for grp in ["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]:
     sub = valid[valid.deg_group == grp]
     bo = ((sub.pop_type == "高估") & (sub.cent_type == "高估")).sum()
     not_bo = len(sub) - bo
@@ -184,9 +207,12 @@ print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p 
 
 # 6. 导出
 print("\n[导出] 可视化数据")
-viz = valid[["uid", "class_id", "community", "indegree",
-             "bias_popularity", "bias_betweenness",
-             "dec_betweenness", "deg_group"]].copy()
+viz = valid[[
+    "uid", "class_id", "community", "indegree",
+    "bias_popularity", "bias_betweenness",
+    "dec_betweenness", "deg_group"
+]].copy()
+
 viz.to_csv(OUT / "nodes_bias.csv", index=False, encoding="utf-8-sig")
 print(f"  已导出 {len(viz)} 行到 nodes_bias.csv")
 
