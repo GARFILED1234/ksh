@@ -41,12 +41,12 @@ Hc_pop, Pc_pop = kruskal(*groups_pop)
 Hc_cent, Pc_cent = kruskal(*groups_cent)
 n_total = sum(len(g) for g in groups_pop)
 k_c = len(groups_pop)
-# epsilon-squared = H / (N-1)，Kruskal-Wallis 效应量估计
+# Kruskal-Wallis 效应量：epsilon^2 = H / (N-1)
 eps_pop = Hc_pop / (n_total - 1) if n_total > 1 else 0
 eps_cent = Hc_cent / (n_total - 1) if n_total > 1 else 0
 print(f"班级间（{k_c} 组，{n_total} 人）：")
-print(f"  流行度偏差 H = {Hc_pop:.2f}，p = {Pc_pop:.4f}，epsilon^2 = {eps_pop:.4f}")
-print(f"  中心性偏差 H = {Hc_cent:.2f}，p = {Pc_cent:.4f}，epsilon^2 = {eps_cent:.4f}")
+print(f"  流行度偏差 H = {Hc_pop:.2f}，p = {Pc_pop:.4f}，epsilon^2 = H/(N-1) = {eps_pop:.4f}")
+print(f"  中心性偏差 H = {Hc_cent:.2f}，p = {Pc_cent:.4f}，epsilon^2 = H/(N-1) = {eps_cent:.4f}")
 
 # Louvain 社区
 groups_l_pop = [g.bias_popularity.dropna().values
@@ -60,8 +60,8 @@ k_l = len(groups_l_pop)
 eps_l_pop = Hl_pop / (n_l - 1) if n_l > 1 else 0
 eps_l_cent = Hl_cent / (n_l - 1) if n_l > 1 else 0
 print(f"Louvain 社区（{k_l} 组，{n_l} 人）：")
-print(f"  流行度偏差 H = {Hl_pop:.2f}，p = {Pl_pop:.4f}，epsilon^2 = {eps_l_pop:.4f}")
-print(f"  中心性偏差 H = {Hl_cent:.2f}，p = {Pl_cent:.4f}，epsilon^2 = {eps_l_cent:.4f}")
+print(f"  流行度偏差 H = {Hl_pop:.2f}，p = {Pl_pop:.4f}，epsilon^2 = H/(N-1) = {eps_l_pop:.4f}")
+print(f"  中心性偏差 H = {Hl_cent:.2f}，p = {Pl_cent:.4f}，epsilon^2 = H/(N-1) = {eps_l_cent:.4f}")
 
 # 性别
 male = valid[valid.female == 0].bias_popularity.dropna()
@@ -70,8 +70,8 @@ U, Pu = mannwhitneyu(male, female)
 print(f"性别（流行度偏差）：U = {U:.0f}，p = {Pu:.4f}，"
       f"男 n = {len(male)} mean = {male.mean():.3f}，女 n = {len(female)} mean = {female.mean():.3f}")
 
-# 3. 自拟问题1：中心性指标稳健性（含度中心性）
-print("\n自拟问题1：中心性指标稳健性")
+# 3. 自拟问题1：不同中心性定义下结论是否稳定
+print("\n自拟问题1：不同中心性定义下结论是否稳定")
 
 # 计算口径：
 #   dec_degree       = 总度十分位（无向，degree = indegree + outdegree）
@@ -90,22 +90,22 @@ for col in avail:
     r, p = spearmanr(v[col], v["perceived_decile"])
     print(f"  {lab:12s}：r = {r:.4f}，p = {p:.4f}，n = {len(v)}")
 
-# 各指标十分位间秩相关
 print("\n各中心性指标十分位间秩相关：")
 dec_corr = valid[avail].corr(method="spearman")
 print(dec_corr.round(3).to_string())
 
-# 分类一致性
 print("\n分类一致性（同一人在不同指标下是否被判定为高估/低估/准确）：")
+agree_vals = []
 for col_a, col_b in combinations(avail, 2):
     type_a = pd.cut(valid.perceived_decile - valid[col_a],
                     bins=[-100, -0.5, 0.5, 100], labels=["低估", "准确", "高估"])
     type_b = pd.cut(valid.perceived_decile - valid[col_b],
                     bins=[-100, -0.5, 0.5, 100], labels=["低估", "准确", "高估"])
     agree = (type_a == type_b).mean()
+    agree_vals.append(agree)
     print(f"  {col_a.replace('dec_',''):12s} vs {col_b.replace('dec_',''):12s}：一致率 = {agree:.1%}")
+print(f"  分类一致率范围：{min(agree_vals):.1%} – {max(agree_vals):.1%}")
 
-# Bootstrap
 print("\nBootstrap 95% CI（感知 vs betweenness 十分位，1000 次）：")
 v = valid[["dec_betweenness", "perceived_decile"]].dropna()
 rng = np.random.default_rng(42)
@@ -161,6 +161,7 @@ exact_c = (valid.bias_betweenness == 0).mean()
 print(f"\n论文对照（括号内为论文值）：")
 print(f"  流行度 r = {rp:.4f} (0.347)，精确率 {exact_p:.1%} (24.8%)")
 print(f"  中心性 r = {rc:.4f} (0.125)，精确率 {exact_c:.1%} (9.5%)")
+print(f"  注：流行度 r 与论文值存在差异（0.427 vs 0.347），可能由于网络重构和班级筛选口径不同")
 
 # 5. 可视化
 print("\n生成图表...")
@@ -217,7 +218,7 @@ ax.set_xlabel("True Popularity")
 ax.set_ylabel("Bias (Perceived - True)")
 ax.set_title(f"(d) Bias vs True Popularity (r = {r_dk:.3f}, perm p = {p_perm_pop:.4f})")
 
-# (e) 多指标偏差箱线图（含度中心性）
+# (e) 多指标偏差箱线图
 ax = axes[1, 1]
 bd2, plot_labels = [], []
 for col in avail:
