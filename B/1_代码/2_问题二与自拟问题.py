@@ -84,17 +84,38 @@ labels = ["Betweenness", "Closeness", "PageRank", "Eigenvector", "Degree"]
 avail = [c for c in dec_cols if c in valid.columns]
 
 print("感知中心性 vs 各指标十分位（Spearman）：")
+pvals_cent = []
 for col in avail:
     lab = labels[dec_cols.index(col)]
     v = valid[[col, "perceived_decile"]].dropna()
     r, p = spearmanr(v[col], v["perceived_decile"])
+    pvals_cent.append(p)
     print(f"  {lab:12s}：r = {r:.4f}，p = {p:.4f}，n = {len(v)}")
+
+# Holm 多重比较校正
+from scipy.stats import false_discovery_control
+# 使用 Holm-Bonferroni：排序 p 值，逐步拒绝
+pvals_sorted = np.sort(pvals_cent)
+n_tests = len(pvals_cent)
+holm_reject = np.zeros(n_tests, dtype=bool)
+for i in range(n_tests):
+    threshold = 0.05 / (n_tests - i)
+    if pvals_sorted[i] <= threshold:
+        holm_reject[i] = True
+    else:
+        break
+# 映射回原始顺序
+holm_map = {pv: holm_reject[list(pvals_sorted).index(pv)] for pv in pvals_cent}
+print(f"\nHolm 多重比较校正（{n_tests} 次检验）：")
+for col, pv in zip(avail, pvals_cent):
+    lab = labels[dec_cols.index(col)]
+    print(f"  {lab:12s}：原始 p = {pv:.4f}，Holm 校正后 {'显著' if holm_map[pv] else '不显著'}")
 
 print("\n各中心性指标十分位间秩相关：")
 dec_corr = valid[avail].corr(method="spearman")
 print(dec_corr.round(3).to_string())
 
-# 分类一致性：每对指标先对两列同时去缺失，再计算一致率
+# 分类一致性
 print("\n分类一致性（每对指标两列同时去缺失后计算）：")
 agree_vals = []
 for col_a, col_b in combinations(avail, 2):
@@ -173,8 +194,8 @@ fig, axes = plt.subplots(2, 3, figsize=(18, 11))
 
 # (a) 感知 vs 实际流行度
 ax = axes[0, 0]
-v = valid[valid.outlier_popularity == 0]
-ax.scatter(v.indegree, v.perceived_popularity, alpha=0.3, s=20,
+v_plot = valid[valid.outlier_popularity == 0]
+ax.scatter(v_plot.indegree, v_plot.perceived_popularity, alpha=0.3, s=20,
            c="steelblue", edgecolors="none")
 ax.plot([0, 8], [0, 8], "r--", alpha=0.7, label="Perfect calibration")
 ax.set_xlabel("True Popularity (in-degree)")
@@ -184,10 +205,10 @@ ax.legend(fontsize=8)
 
 # (b) 感知 vs 实际中心性
 ax = axes[0, 1]
-v = valid[["dec_betweenness", "perceived_decile"]].dropna()
-cnt = Counter(zip(v.dec_betweenness, v.perceived_decile))
-sz = [cnt.get((x, y), 1) * 8 for x, y in zip(v.dec_betweenness, v.perceived_decile)]
-ax.scatter(v.dec_betweenness, v.perceived_decile, alpha=0.3, s=sz,
+v_plot = valid[["dec_betweenness", "perceived_decile"]].dropna()
+cnt = Counter(zip(v_plot.dec_betweenness, v_plot.perceived_decile))
+sz = [cnt.get((x, y), 1) * 8 for x, y in zip(v_plot.dec_betweenness, v_plot.perceived_decile)]
+ax.scatter(v_plot.dec_betweenness, v_plot.perceived_decile, alpha=0.3, s=sz,
            c="darkorange", edgecolors="none")
 ax.plot([1, 10], [1, 10], "r--", alpha=0.7)
 ax.set_xlabel("True Betweenness Decile")
@@ -196,13 +217,17 @@ ax.set_title(f"(b) Perceived vs True Centrality (r = {rc:.3f})")
 
 # (c) Louvain 社区偏差
 ax = axes[0, 2]
-comm_means = valid.groupby("community").bias_popularity.mean().sort_values()
-big_comms = comm_means.index[valid.groupby("community").size() >= 10]
-bd = [valid[valid.community == c].bias_popularity.dropna().values for c in big_comms]
+# 修复：用 community 分组后筛选规模>=10，再按偏差均值排序取社区编号
+comm_size = valid.groupby("community").size()
+comm_mean = valid.groupby("community")["bias_popularity"].mean()
+big_comm_ids = comm_size[comm_size >= 10].index
+big_comm_order = comm_mean.loc[big_comm_ids].sort_values().index
+bd = [valid.loc[valid.community == c, "bias_popularity"].dropna().values
+      for c in big_comm_order]
 bp = ax.boxplot(bd, patch_artist=True)
 for p in bp["boxes"]:
     p.set_facecolor("lightblue")
-ax.set_xticklabels([f"C{int(c)}" for c in big_comms])
+ax.set_xticklabels([f"C{int(c)}" for c in big_comm_order])
 ax.axhline(y=0, color="r", linestyle="--", alpha=0.5)
 ax.set_xlabel("Louvain Community")
 ax.set_ylabel("Popularity Bias")
