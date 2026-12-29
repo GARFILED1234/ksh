@@ -94,16 +94,19 @@ print("\n各中心性指标十分位间秩相关：")
 dec_corr = valid[avail].corr(method="spearman")
 print(dec_corr.round(3).to_string())
 
-print("\n分类一致性（同一人在不同指标下是否被判定为高估/低估/准确）：")
+# 分类一致性：每对指标先对两列同时去缺失，再计算一致率
+print("\n分类一致性（每对指标两列同时去缺失后计算）：")
 agree_vals = []
 for col_a, col_b in combinations(avail, 2):
-    type_a = pd.cut(valid.perceived_decile - valid[col_a],
+    pair = valid[[col_a, col_b, "perceived_decile"]].dropna()
+    type_a = pd.cut(pair["perceived_decile"] - pair[col_a],
                     bins=[-100, -0.5, 0.5, 100], labels=["低估", "准确", "高估"])
-    type_b = pd.cut(valid.perceived_decile - valid[col_b],
+    type_b = pd.cut(pair["perceived_decile"] - pair[col_b],
                     bins=[-100, -0.5, 0.5, 100], labels=["低估", "准确", "高估"])
     agree = (type_a == type_b).mean()
     agree_vals.append(agree)
-    print(f"  {col_a.replace('dec_',''):12s} vs {col_b.replace('dec_',''):12s}：一致率 = {agree:.1%}")
+    print(f"  {col_a.replace('dec_',''):12s} vs {col_b.replace('dec_',''):12s}："
+          f"一致率 = {agree:.1%}（n = {len(pair)}）")
 print(f"  分类一致率范围：{min(agree_vals):.1%} – {max(agree_vals):.1%}")
 
 print("\nBootstrap 95% CI（感知 vs betweenness 十分位，1000 次）：")
