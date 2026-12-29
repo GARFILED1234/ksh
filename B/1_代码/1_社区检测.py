@@ -2,11 +2,7 @@
 """
 Louvain 社区检测、偏差网络聚类检验、偏差双重性分析。
 运行顺序：A/1_数据处理.py → 本脚本 → A/2_问题一分析.py → B/2_问题二与自拟问题.py
-依赖：pandas numpy networkx python-louvain scipy
-
-输出：
-  communities_B.csv      Louvain 社区划分（uid + community），供 A 使用
-  nodes_bias.csv         偏差与社区字段，供 C 可视化
+依赖：pandas numpy networkx python-louvain scipy scikit-learn
 """
 from pathlib import Path
 import numpy as np
@@ -14,15 +10,14 @@ import pandas as pd
 import networkx as nx
 import community as community_louvain
 from scipy.stats import spearmanr, chi2_contingency
+from sklearn.metrics import adjusted_rand_score
 
 BASE = Path(__file__).resolve().parents[1]
 A_DATA = BASE.parent / "A部分_数据处理与问题一" / "2_处理后数据"
 OUT = BASE / "2_分析结果"
 RNG = np.random.default_rng(42)
 
-# ============================================================
 # 1. 加载数据
-# ============================================================
 nodes = pd.read_csv(A_DATA / "nodes.csv")
 edges = pd.read_csv(A_DATA / "edges.csv")
 print(f"加载 A 处理后数据：{len(nodes)} 个节点，{len(edges)} 条边")
@@ -32,12 +27,9 @@ G.add_nodes_from(nodes.uid)
 G.add_edges_from(zip(edges.source, edges.target))
 UG = G.to_undirected()
 
-# ============================================================
 # 2. Louvain 社区检测（固定随机种子）
-# ============================================================
 print("\n[社区检测] Louvain 算法 (random_state=42)")
 
-# 主结果
 partition = community_louvain.best_partition(UG, random_state=42)
 n_comm = len(set(partition.values()))
 sizes = pd.Series(partition).value_counts()
@@ -51,8 +43,6 @@ partitions = []
 for seed in range(10):
     p = community_louvain.best_partition(UG, random_state=seed)
     partitions.append(p)
-# 两两计算 ARI
-from sklearn.metrics import adjusted_rand_score
 ari_scores = []
 for i in range(len(partitions)):
     for j in range(i + 1, len(partitions)):
@@ -68,9 +58,7 @@ comm_out["community"] = comm_out["community"].astype(int)
 comm_out.to_csv(OUT / "communities_B.csv", index=False, encoding="utf-8-sig")
 print(f"  已导出 {len(comm_out)} 个节点到 communities_B.csv")
 
-# ============================================================
 # 3. 偏差字段
-# ============================================================
 valid = nodes[nodes.perceived_popularity.notna() & nodes.perceived_decile.notna()].copy()
 print(f"\n[偏差样本] {len(valid)} 人有感知数据")
 
@@ -78,9 +66,7 @@ valid["deg_group"] = pd.cut(valid.indegree,
     bins=[-0.5, 0.5, 2.5, 4.5, 10.5],
     labels=["0(孤立)", "1-2(低)", "3-4(中)", "5+(高)"])
 
-# ============================================================
 # 4. 自拟问题2：偏差的网络聚类（置换检验）
-# ============================================================
 print("\n[自拟问题2] 偏差是否在网络中聚类")
 
 valid_uids = set(valid.uid)
@@ -103,6 +89,7 @@ mask = ~np.isnan(bias_pop) & ~np.isnan(bias_cent)
 adj_v, bp_v, bc_v = adj[mask][:, mask], bias_pop[mask], bias_cent[mask]
 print(f"  有效网络节点：{mask.sum()}")
 
+
 def edge_diffs(adj_mat, vals):
     n = len(vals)
     diffs = []
@@ -112,7 +99,7 @@ def edge_diffs(adj_mat, vals):
                 diffs.append(abs(float(vals[i]) - float(vals[j])))
     return np.mean(diffs)
 
-# 观测值
+
 obs_pop = edge_diffs(adj_v, bp_v)
 obs_cent = edge_diffs(adj_v, bc_v)
 
@@ -154,17 +141,17 @@ own_p, nb_p, own_c, nb_c = [], [], [], []
 for i in range(len(bp_v)):
     nbrs = np.where(adj_v[i])[0]
     if len(nbrs) > 0:
-        own_p.append(bp_v[i]); nb_p.append(np.mean(bp_v[nbrs]))
-        own_c.append(bc_v[i]); nb_c.append(np.mean(bc_v[nbrs]))
+        own_p.append(bp_v[i])
+        nb_p.append(np.mean(bp_v[nbrs]))
+        own_c.append(bc_v[i])
+        nb_c.append(np.mean(bc_v[nbrs]))
 
 r_nb_p, p_nb_p = spearmanr(own_p, nb_p)
 r_nb_c, p_nb_c = spearmanr(own_c, nb_c)
 print(f"  自身偏差与邻居平均偏差：流行度 r = {r_nb_p:.3f} (p = {p_nb_p:.4f})，"
       f"中心性 r = {r_nb_c:.3f} (p = {p_nb_c:.4f})")
 
-# ============================================================
 # 5. 自拟问题3：偏差双重性
-# ============================================================
 print("\n[自拟问题3] 偏差双重性")
 
 r_dual, p_dual = spearmanr(valid.bias_popularity, valid.bias_betweenness)
@@ -188,14 +175,13 @@ for grp in ["0(孤立)", "1-2(低)", "3-4(中)", "5+(高)"]:
     bo = ((sub.pop_type == "高估") & (sub.cent_type == "高估")).sum()
     not_bo = len(sub) - bo
     contingency_data.append([bo, not_bo])
-    print(f"    {grp}：n = {len(sub)}，同高估 = {bo} 人 ({bo/len(sub):.1%})")
+    print(f"    {grp}：n = {len(sub)}，同高估 = {bo} 人 ({bo / len(sub):.1%})")
 
 chi2, p_chi, _, _ = chi2_contingency(contingency_data)
-print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p = {p_chi:.4f}")
+p_str = "< 0.001" if p_chi < 0.001 else f"= {p_chi:.4f}"
+print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p {p_str}")
 
-# ============================================================
 # 6. 导出
-# ============================================================
 print("\n[导出] 可视化数据")
 viz = valid[["uid", "class_id", "community", "indegree",
              "bias_popularity", "bias_betweenness",
@@ -203,6 +189,4 @@ viz = valid[["uid", "class_id", "community", "indegree",
 viz.to_csv(OUT / "nodes_bias.csv", index=False, encoding="utf-8-sig")
 print(f"  已导出 {len(viz)} 行到 nodes_bias.csv")
 
-print("\n" + "=" * 60)
-print("社区检测与补充分析完成")
-print("=" * 60)
+print("\n社区检测与补充分析完成")

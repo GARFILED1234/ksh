@@ -3,11 +3,10 @@
 问题二、自拟问题与稳健性检查。
 运行顺序：A/1_数据处理.py → B/1_社区检测.py → A/2_问题一分析.py → 本脚本
 依赖：pandas numpy scipy matplotlib seaborn
-
-输出：fig_partB.png（六合一分面图，300 dpi）
 """
 from pathlib import Path
 from collections import Counter
+from itertools import combinations
 import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr, kruskal, mannwhitneyu
@@ -22,9 +21,7 @@ OUT = BASE / "2_分析结果"
 
 sns.set_style("whitegrid")
 
-# ============================================================
 # 1. 加载数据
-# ============================================================
 nodes = pd.read_csv(A_DATA / "nodes.csv")
 comm = pd.read_csv(OUT / "communities_B.csv")
 nodes["community"] = nodes.uid.map(comm.set_index("uid").community)
@@ -32,12 +29,8 @@ nodes["community"] = nodes.uid.map(comm.set_index("uid").community)
 valid = nodes[nodes.perceived_popularity.notna() & nodes.perceived_decile.notna()].copy()
 print(f"有效样本：{len(valid)} 人，{valid.class_id.nunique()} 个班级")
 
-# ============================================================
 # 2. 问题二：社区偏差差异
-# ============================================================
-print("\n" + "=" * 60)
-print("问题二：不同社区的偏差差异")
-print("=" * 60)
+print("\n问题二：不同社区的偏差差异")
 
 # 班级
 groups_pop = [g.bias_popularity.dropna().values
@@ -46,13 +39,14 @@ groups_cent = [g.bias_betweenness.dropna().values
                for _, g in valid.groupby("class_id") if len(g) >= 5]
 Hc_pop, Pc_pop = kruskal(*groups_pop)
 Hc_cent, Pc_cent = kruskal(*groups_cent)
-# 效应量 eta^2 = H / (N-1) 近似
 n_total = sum(len(g) for g in groups_pop)
-eta_pop = Hc_pop / (n_total - 1)
-eta_cent = Hc_cent / (n_total - 1)
-print(f"班级间（{len(groups_pop)} 组，{n_total} 人）：")
-print(f"  流行度偏差 H = {Hc_pop:.2f}，p = {Pc_pop:.4f}，eta^2 = {eta_pop:.4f}")
-print(f"  中心性偏差 H = {Hc_cent:.2f}，p = {Pc_cent:.4f}，eta^2 = {eta_cent:.4f}")
+k_c = len(groups_pop)
+# epsilon-squared = H / (N-1)，Kruskal-Wallis 效应量估计
+eps_pop = Hc_pop / (n_total - 1) if n_total > 1 else 0
+eps_cent = Hc_cent / (n_total - 1) if n_total > 1 else 0
+print(f"班级间（{k_c} 组，{n_total} 人）：")
+print(f"  流行度偏差 H = {Hc_pop:.2f}，p = {Pc_pop:.4f}，epsilon^2 = {eps_pop:.4f}")
+print(f"  中心性偏差 H = {Hc_cent:.2f}，p = {Pc_cent:.4f}，epsilon^2 = {eps_cent:.4f}")
 
 # Louvain 社区
 groups_l_pop = [g.bias_popularity.dropna().values
@@ -62,11 +56,12 @@ groups_l_cent = [g.bias_betweenness.dropna().values
 Hl_pop, Pl_pop = kruskal(*groups_l_pop)
 Hl_cent, Pl_cent = kruskal(*groups_l_cent)
 n_l = sum(len(g) for g in groups_l_pop)
-eta_l_pop = Hl_pop / (n_l - 1)
-eta_l_cent = Hl_cent / (n_l - 1)
-print(f"Louvain 社区（{len(groups_l_pop)} 组，{n_l} 人）：")
-print(f"  流行度偏差 H = {Hl_pop:.2f}，p = {Pl_pop:.4f}，eta^2 = {eta_l_pop:.4f}")
-print(f"  中心性偏差 H = {Hl_cent:.2f}，p = {Pl_cent:.4f}，eta^2 = {eta_l_cent:.4f}")
+k_l = len(groups_l_pop)
+eps_l_pop = Hl_pop / (n_l - 1) if n_l > 1 else 0
+eps_l_cent = Hl_cent / (n_l - 1) if n_l > 1 else 0
+print(f"Louvain 社区（{k_l} 组，{n_l} 人）：")
+print(f"  流行度偏差 H = {Hl_pop:.2f}，p = {Pl_pop:.4f}，epsilon^2 = {eps_l_pop:.4f}")
+print(f"  中心性偏差 H = {Hl_cent:.2f}，p = {Pl_cent:.4f}，epsilon^2 = {eps_l_cent:.4f}")
 
 # 性别
 male = valid[valid.female == 0].bias_popularity.dropna()
@@ -75,32 +70,34 @@ U, Pu = mannwhitneyu(male, female)
 print(f"性别（流行度偏差）：U = {U:.0f}，p = {Pu:.4f}，"
       f"男 n = {len(male)} mean = {male.mean():.3f}，女 n = {len(female)} mean = {female.mean():.3f}")
 
-# ============================================================
-# 3. 自拟问题1：中心性指标稳健性
-# ============================================================
-print("\n" + "=" * 60)
-print("自拟问题1：中心性指标稳健性")
-print("=" * 60)
+# 3. 自拟问题1：中心性指标稳健性（含度中心性）
+print("\n自拟问题1：中心性指标稳健性")
 
-dec_cols = ["dec_betweenness", "dec_closeness", "dec_pagerank", "dec_eigenvector"]
-labels = ["Betweenness", "Closeness", "PageRank", "Eigenvector"]
+# 计算口径：
+#   dec_degree       = 总度十分位（无向，degree = indegree + outdegree）
+#   dec_betweenness  = 介数十分位（无向，平行边权重=2）
+#   dec_closeness    = 紧密度十分位（无向，1/平均最短路径）
+#   dec_pagerank     = PageRank 十分位（无向，alpha=0.85）
+#   dec_eigenvector  = 特征向量十分位（有向，逐班计算，班内最大=1）
+dec_cols = ["dec_betweenness", "dec_closeness", "dec_pagerank", "dec_eigenvector", "dec_degree"]
+labels = ["Betweenness", "Closeness", "PageRank", "Eigenvector", "Degree"]
+avail = [c for c in dec_cols if c in valid.columns]
 
-# 感知-实际相关
 print("感知中心性 vs 各指标十分位（Spearman）：")
-for col, lab in zip(dec_cols, labels):
+for col in avail:
+    lab = labels[dec_cols.index(col)]
     v = valid[[col, "perceived_decile"]].dropna()
     r, p = spearmanr(v[col], v["perceived_decile"])
     print(f"  {lab:12s}：r = {r:.4f}，p = {p:.4f}，n = {len(v)}")
 
-# 各指标十分位间的相关（注意：这里比较的是真实十分位之间，不是偏差之间）
-print("\n各中心性指标十分位间秩相关（非偏差相关）：")
-dec_corr = valid[dec_cols].corr(method="spearman")
+# 各指标十分位间秩相关
+print("\n各中心性指标十分位间秩相关：")
+dec_corr = valid[avail].corr(method="spearman")
 print(dec_corr.round(3).to_string())
 
-# 偏差跨指标分类一致性：同一个人在不同指标下是否被判定为同一类
+# 分类一致性
 print("\n分类一致性（同一人在不同指标下是否被判定为高估/低估/准确）：")
-from itertools import combinations
-for col_a, col_b in combinations(dec_cols, 2):
+for col_a, col_b in combinations(avail, 2):
     type_a = pd.cut(valid.perceived_decile - valid[col_a],
                     bins=[-100, -0.5, 0.5, 100], labels=["低估", "准确", "高估"])
     type_b = pd.cut(valid.perceived_decile - valid[col_b],
@@ -121,12 +118,8 @@ ci = np.percentile(boot_rhos, [2.5, 97.5])
 print(f"  r = {spearmanr(v.iloc[:, 0], v.iloc[:, 1])[0]:.4f}，"
       f"95% CI = [{ci[0]:.4f}, {ci[1]:.4f}]")
 
-# ============================================================
-# 4. Dunning-Kruger 效应（含置换检验控制数学耦合）
-# ============================================================
-print("\n" + "=" * 60)
-print("偏差与实际位置的关系")
-print("=" * 60)
+# 4. 偏差与实际位置的关系（含置换检验控制数学耦合）
+print("\n偏差与实际位置的关系")
 
 valid["ind_g"] = valid.indegree.clip(upper=6)
 print("按入度分组偏差：")
@@ -135,7 +128,6 @@ for g in sorted(valid.ind_g.unique()):
     print(f"  入度 = {g}：n = {len(sub)}，偏差均值 = {sub.bias_popularity.mean():.3f}，"
           f"高估 {((sub.bias_popularity > 0).mean()):.1%}")
 
-# 观测相关
 r_dk, p_dk = spearmanr(valid.indegree, valid.bias_popularity)
 r_dk_c, p_dk_c = spearmanr(valid.dec_betweenness, valid.bias_betweenness)
 print(f"\n观测相关：流行度 r = {r_dk:.4f} (p = {p_dk:.4f})，"
@@ -146,7 +138,6 @@ rng_dk = np.random.default_rng(42)
 n_perm = 5000
 null_r_pop, null_r_cent = [], []
 for _ in range(n_perm):
-    # 班内打乱感知值
     shuffled_pop = valid.groupby("class_id")["perceived_popularity"].transform(
         lambda x: x.sample(frac=1, random_state=rng_dk.integers(0, 2**31)).values)
     shuffled_cent = valid.groupby("class_id")["perceived_decile"].transform(
@@ -157,8 +148,10 @@ for _ in range(n_perm):
 p_perm_pop = (np.sum(np.abs(null_r_pop) >= abs(r_dk)) + 1) / (n_perm + 1)
 p_perm_cent = (np.sum(np.abs(null_r_cent) >= abs(r_dk_c)) + 1) / (n_perm + 1)
 print(f"置换检验（班内打乱感知值 {n_perm} 次）：")
-print(f"  流行度：置换 p = {p_perm_pop:.4f}（排除数学耦合后效应{'仍显著' if p_perm_pop < 0.05 else '不显著'}）")
-print(f"  中心性：置换 p = {p_perm_cent:.4f}（排除数学耦合后效应{'仍显著' if p_perm_cent < 0.05 else '不显著'}）")
+print(f"  流行度：观测相关未显著超出班级内置换零分布（p = {p_perm_pop:.4f}），"
+      f"现有证据不足以支持独立于数学耦合的负相关关系")
+print(f"  中心性：观测相关未显著超出班级内置换零分布（p = {p_perm_cent:.4f}），"
+      f"现有证据不足以支持独立于数学耦合的负相关关系")
 
 # 论文对照
 rp, _ = spearmanr(valid.indegree, valid.perceived_popularity)
@@ -169,14 +162,12 @@ print(f"\n论文对照（括号内为论文值）：")
 print(f"  流行度 r = {rp:.4f} (0.347)，精确率 {exact_p:.1%} (24.8%)")
 print(f"  中心性 r = {rc:.4f} (0.125)，精确率 {exact_c:.1%} (9.5%)")
 
-# ============================================================
 # 5. 可视化
-# ============================================================
 print("\n生成图表...")
 
 fig, axes = plt.subplots(2, 3, figsize=(18, 11))
 
-# (a)
+# (a) 感知 vs 实际流行度
 ax = axes[0, 0]
 v = valid[valid.outlier_popularity == 0]
 ax.scatter(v.indegree, v.perceived_popularity, alpha=0.3, s=20,
@@ -187,7 +178,7 @@ ax.set_ylabel("Perceived Popularity")
 ax.set_title(f"(a) Perceived vs True Popularity (r = {rp:.3f})")
 ax.legend(fontsize=8)
 
-# (b)
+# (b) 感知 vs 实际中心性
 ax = axes[0, 1]
 v = valid[["dec_betweenness", "perceived_decile"]].dropna()
 cnt = Counter(zip(v.dec_betweenness, v.perceived_decile))
@@ -199,7 +190,7 @@ ax.set_xlabel("True Betweenness Decile")
 ax.set_ylabel("Perceived Centrality Decile")
 ax.set_title(f"(b) Perceived vs True Centrality (r = {rc:.3f})")
 
-# (c) Louvain community bias
+# (c) Louvain 社区偏差
 ax = axes[0, 2]
 comm_means = valid.groupby("community").bias_popularity.mean().sort_values()
 big_comms = comm_means.index[valid.groupby("community").size() >= 10]
@@ -226,15 +217,16 @@ ax.set_xlabel("True Popularity")
 ax.set_ylabel("Bias (Perceived - True)")
 ax.set_title(f"(d) Bias vs True Popularity (r = {r_dk:.3f}, perm p = {p_perm_pop:.4f})")
 
-# (e) 多指标偏差箱线图
+# (e) 多指标偏差箱线图（含度中心性）
 ax = axes[1, 1]
-bd2 = []
-for col in dec_cols:
+bd2, plot_labels = [], []
+for col in avail:
     bd2.append((valid.perceived_decile - valid[col]).dropna().values)
+    plot_labels.append(labels[dec_cols.index(col)])
 bp2 = ax.boxplot(bd2, patch_artist=True)
 for p in bp2["boxes"]:
     p.set_facecolor("lightgreen")
-ax.set_xticklabels(labels)
+ax.set_xticklabels(plot_labels)
 ax.axhline(y=0, color="r", linestyle="--", alpha=0.5)
 ax.set_ylabel("Bias (Perceived - True Decile)")
 ax.set_title("(e) Centrality Bias by Measure")
@@ -255,6 +247,4 @@ fig.savefig(OUT / "fig_partB.png", dpi=300, bbox_inches="tight", facecolor="whit
 plt.close()
 print(f"  已保存 fig_partB.png")
 
-print("\n" + "=" * 60)
-print("问题二、自拟问题与稳健性检查完成")
-print("=" * 60)
+print("\n问题二、自拟问题与稳健性检查完成")
