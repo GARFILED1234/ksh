@@ -297,14 +297,16 @@ function render(){
     }, true);
   } catch (e) { document.getElementById('err').textContent += '\ntreemap: ' + e; }
 
-  // предупреждение о неустойчивом eigenvector (из 核对记录)
-  if (metric === 'eigenvector' && (cls === 5 || cls === 71)) {
-    document.getElementById('err').textContent =
-      '⚠ 稳健性（鲁棒性）: по 核对记录（核对记录）, eigenvector классов（班级） 5 и 71 имеет отрицательную ранговую корреляцию с оригиналом（与原始结果呈负秩相关） (−0.44 / −0.56) — выводы по этой метрике для данного класса нестабильны（该班级基于此指标的结论不稳定）.';
-  } else if (!document.getElementById('err').textContent.startsWith('JS') &&
-             !document.getElementById('err').textContent.includes('graph:') &&
-             !document.getElementById('err').textContent.includes('scatter:')) {
-    document.getElementById('err').textContent = '';
+  // 原始 eigenvector 列仅 6 班有可比较的非恒定值；其他班级展示班内重算结果，不作无效相关性判断
+  const errEl = document.getElementById('err');
+  const hasRenderError = errEl.textContent.startsWith('JS') ||
+    errEl.textContent.includes('graph:') || errEl.textContent.includes('scatter:') ||
+    errEl.textContent.includes('treemap:');
+  if (!hasRenderError && metric === 'eigenvector' && cls !== 6) {
+    errEl.textContent =
+      '说明：该班级原始数据中的特征向量值为零或缺失，无法与原始排名计算有效相关性。当前展示的是根据本班网络重新计算的特征向量中心性，请勿将其解释为与原始排名呈负相关。';
+  } else if (!hasRenderError) {
+    errEl.textContent = '';
   }
 }
 
