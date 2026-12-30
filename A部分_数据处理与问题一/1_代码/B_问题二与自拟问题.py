@@ -61,6 +61,19 @@ valid_both = valid_both[np.isfinite(valid_both[["bias_popularity", "bias_between
 print(f"有效参与者：人气 {len(valid_pop)} 人；中心性 {len(valid_cent)} 人；两类偏差共同有效 {len(valid_both)} 人；班级数：{participants.class_id.nunique()}")
 
 # 2. Kruskal-Wallis 组间检验和效应量
+def holm_adjust(p_values):
+    """Holm-Bonferroni 校正；保留输入顺序，非有限 p 值返回 NaN。"""
+    p = np.asarray(p_values, dtype=float)
+    adjusted = np.full(len(p), np.nan)
+    idx = np.where(np.isfinite(p))[0]
+    order = idx[np.argsort(p[idx])]
+    m = len(order)
+    running = 0.0
+    for rank, original in enumerate(order):
+        running = max(running, (m - rank) * p[original])
+        adjusted[original] = min(1.0, running)
+    return adjusted
+
 def kw_test(data, group_col, value_col, min_n=5):
     groups = [
         g[value_col].dropna().to_numpy(dtype=float)
@@ -81,6 +94,7 @@ def kw_test(data, group_col, value_col, min_n=5):
     return {"组数": k, "样本量": n, "H": h, "p": p, "epsilon_squared": eps}
 
 print("\n问题二：不同班级及 Louvain 社区的偏差差异")
+kw_rows = []
 for group_col, group_name in [("class_id", "班级"), ("community_louvain", "Louvain 社区")]:
     for value_col, value_name in [
         ("bias_popularity", "流行度偏差"),
@@ -91,7 +105,13 @@ for group_col, group_name in [("class_id", "班级"), ("community_louvain", "Lou
         if result is None:
             print(f"{group_name}—{value_name}：有效分组不足，未执行检验")
         else:
-            print(f"{group_name}—{value_name}：{result}")
+            kw_rows.append({"分组维度": group_name, "偏差指标": value_name, **result})
+if kw_rows:
+    kw_table = pd.DataFrame(kw_rows)
+    kw_table["p_Holm"] = holm_adjust(kw_table["p"].to_numpy())
+    kw_table.to_csv(OUT / "kruskal_results_B.csv", index=False, encoding="utf-8-sig")
+    print("Kruskal-Wallis 检验（p_Holm 对四项组间检验统一校正）：")
+    print(kw_table.to_string(index=False))
 
 # 性别：Mann-Whitney U 检验比较分布，不解释为均值检验
 print("\n性别差异（流行度偏差）")
@@ -125,19 +145,7 @@ for metric, label in metrics:
 corr = pd.DataFrame(corr_rows)
 corr.to_csv(OUT / "centrality_correlation_B.csv", index=False, encoding="utf-8-sig")
 
-# 多重比较：Holm 校正 p 值
-def holm_adjust(p_values):
-    p = np.asarray(p_values, dtype=float)
-    adjusted = np.full(len(p), np.nan)
-    idx = np.where(np.isfinite(p))[0]
-    order = idx[np.argsort(p[idx])]
-    m = len(order)
-    running = 0.0
-    for rank, original in enumerate(order):
-        running = max(running, (m - rank) * p[original])
-        adjusted[original] = min(1.0, running)
-    return adjusted
-
+# 多重比较：中心性指标相关检验使用上方定义的 Holm 校正函数
 if not corr.empty:
     corr["p_Holm"] = holm_adjust(corr.p.to_numpy())
     corr.to_csv(OUT / "centrality_correlation_B.csv", index=False, encoding="utf-8-sig")
