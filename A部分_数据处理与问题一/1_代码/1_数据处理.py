@@ -5,7 +5,7 @@
 
 处理步骤（每一步都有核对，核对不过会直接报错）：
   1. 拆分重复编号：500-525 号在节点表里各出现两次，用“班级+编号”重新命名
-  2. 剔除 595 号：既没参加也没被提名，没有任何网络数据
+  2. 剔除 595 号：未参与且未被提名，原始网络指标缺失
   3. 还原介数：原列的小数点被当成千分位，无法直接读数，由网络重算
   4. 沿用原始数据提供的有向网络特征向量中心性及班级十分位，保持指标定义一致；恒定或全缺失列不计算
   5. 统一感知中心性方向：原列数值越小越靠近中心，换成 1（最边缘）到 10（最中心）
@@ -53,7 +53,7 @@ check("提名关系均发生在同一班级",
 
 # ---------- 2. 剔除无网络数据的记录 ----------
 drop = raw[raw.indegree == "NA"]
-check("只有 595 号没有网络数据", list(drop.id) == ["595"] and drop.clase.iloc[0] == "NA")
+check("只有 595 号原始网络指标缺失", list(drop.id) == ["595"] and drop.clase.iloc[0] == "NA")
 raw = raw[raw.indegree != "NA"].reset_index(drop=True)
 
 G = nx.DiGraph(); G.add_nodes_from(raw.uid); G.add_edges_from(edges[["source", "target"]].values)
@@ -110,6 +110,10 @@ nodes["eigenvector"] = num(raw.eigen)
 check("原始特征向量中心性无缺失",
       bool(nodes.eigenvector.notna().all()),
       f"{int(nodes.eigenvector.notna().sum())}/{len(nodes)} 个节点")
+eigen_decile_raw = num(raw.decile_eigen_class)
+check("原始特征向量十分位完整且范围为 1—10",
+      bool(eigen_decile_raw.notna().all() and eigen_decile_raw.between(1, 10).all()),
+      f"{int(eigen_decile_raw.notna().sum())}/{len(nodes)} 个节点")
 
 # ---------- 5. 感知值 ----------
 nodes["perceived_popularity"] = num(raw.popularidad)
