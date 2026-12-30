@@ -39,7 +39,9 @@ def cross(label):   # 是否有跨社区联系；仅比较两端社区标签均�
     }).groupby("source", sort=False)["is_cross"].any()
     return n.uid.map(edge_cross).astype(float)
 n["bridge"] = cross("community"); n["bridge_gr"] = cross("community_tmp")
-P = n[n.perceived_popularity.notna()].reset_index(drop=True); K = n[n.perceived_decile.notna()].reset_index(drop=True)
+# 感知数据分析仅纳入真实参与者；非参与者即使存在意外填充值也不得进入样本。
+P = n[(n.participant == 1) & n.perceived_popularity.notna()].reset_index(drop=True)
+K = n[(n.participant == 1) & n.perceived_decile.notna()].reset_index(drop=True)
 
 def shuffle(d, col):          # 班内打乱，返回 N x len(d)
     M = np.empty((N, len(d))); v = d[col].values
