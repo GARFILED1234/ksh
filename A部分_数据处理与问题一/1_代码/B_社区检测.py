@@ -84,7 +84,7 @@ print(f"\n[偏差样本] {len(valid)} 人有感知数据")
 
 valid["deg_group"] = pd.cut(
     valid.indegree,
-    bins=[-0.5, 0.5, 2.5, 4.5, 10.5],
+    bins=[-0.5, 0.5, 2.5, 4.5, np.inf],
     labels=["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]
 )
 
@@ -135,13 +135,27 @@ for _ in range(500):
 p_pop = (np.sum(np.asarray(rand_pop) <= obs_pop) + 1) / 501
 p_cent = (np.sum(np.asarray(rand_cent) <= obs_cent) + 1) / 501
 
-print(f"  流行度偏差：朋友间差异 {obs_pop:.3f}，随机期望 {np.mean(rand_pop):.3f}，p = {p_pop:.4f}"
-      + ("  *" if p_pop < 0.05 else ""))
-print(f"  中心性偏差：朋友间差异 {obs_cent:.3f}，随机期望 {np.mean(rand_cent):.3f}，p = {p_cent:.4f}"
-      + ("  *" if p_cent < 0.05 else ""))
+print(f"  全局置换（未控制班级差异，仅作参照）：流行度 p = {p_pop:.4f}；中心性 p = {p_cent:.4f}")
 
-# 稳健性：班级内置换
-print("  稳健性（班级内置换）...")
+# 主要稳健性检验：在班级内置换，保持各班偏差分布不变，避免班级间均值差异造成混杂
+print("  班级内置换检验（流行度与中心性）...")
+rand_pop_within, rand_cent_within = [], []
+for _ in range(500):
+    rp, rc = bp_v.copy(), bc_v.copy()
+    for c in np.unique(class_ids):
+        idx = np.where(class_ids == c)[0]
+        if len(idx) > 1:
+            rp[idx] = RNG.permutation(rp[idx])
+            rc[idx] = RNG.permutation(rc[idx])
+    rand_pop_within.append(edge_diffs(rp))
+    rand_cent_within.append(edge_diffs(rc))
+p_pop_within = (np.sum(np.asarray(rand_pop_within) <= obs_pop) + 1) / 501
+p_cent_within = (np.sum(np.asarray(rand_cent_within) <= obs_cent) + 1) / 501
+print(f"    流行度偏差：观测差异={obs_pop:.3f}，班内随机期望={np.mean(rand_pop_within):.3f}，p={p_pop_within:.4f}")
+print(f"    中心性偏差：观测差异={obs_cent:.3f}，班内随机期望={np.mean(rand_cent_within):.3f}，p={p_cent_within:.4f}")
+
+# 保留原中心性班内置换核对，便于检查计算口径
+print("  中心性班级内置换核对...")
 class_ids = [
     bias_map.loc[u, "class_id"] if u in bias_map.index else np.nan
     for u in sub_nodes
@@ -172,8 +186,13 @@ for i in range(len(bp_v)):
         own_c.append(bc_v[i])
         nb_c.append(np.mean(bc_v[nbrs]))
 
-r_nb_p, p_nb_p = spearmanr(own_p, nb_p)
-r_nb_c, p_nb_c = spearmanr(own_c, nb_c)
+def safe_spearman(x, y):
+    if len(x) < 3 or len(y) < 3 or pd.Series(x).nunique() < 2 or pd.Series(y).nunique() < 2:
+        return np.nan, np.nan
+    return spearmanr(x, y)
+
+r_nb_p, p_nb_p = safe_spearman(own_p, nb_p)
+r_nb_c, p_nb_c = safe_spearman(own_c, nb_c)
 print(f"  自身偏差与邻居平均偏差（探索性描述，常规 p 值未校正网络依赖）：流行度 r = {r_nb_p:.3f} (p = {p_nb_p:.4f})，"
       f"中心性 r = {r_nb_c:.3f} (p = {p_nb_c:.4f})")
 
