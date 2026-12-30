@@ -28,9 +28,15 @@ print("社区来源：", src); out = {}
 und = pd.concat([e[["source", "target"]].set_axis(["u", "v"], axis=1), e[["target", "source"]].set_axis(["u", "v"], axis=1)]).drop_duplicates()
 def cross(label):   # 是否有跨社区联系；仅比较两端社区标签均有效的边
     m = n.set_index("uid")[label]
-    left, right = und.u.map(m), und.v.map(m)
+    # und 由正反向边拼接而来，原索引可能重复；重置索引后按显式源节点分组，
+    # 避免 pandas 在重复索引上进行 Series 对齐时产生歧义。
+    edge_frame = und[["u", "v"]].reset_index(drop=True)
+    left, right = edge_frame.u.map(m), edge_frame.v.map(m)
     valid_edge = left.notna() & right.notna()
-    edge_cross = (left[valid_edge] != right[valid_edge]).groupby(und.u[valid_edge]).any()
+    edge_cross = pd.DataFrame({
+        "source": edge_frame.loc[valid_edge, "u"].to_numpy(),
+        "is_cross": (left[valid_edge] != right[valid_edge]).to_numpy()
+    }).groupby("source", sort=False)["is_cross"].any()
     return n.uid.map(edge_cross).astype(float)
 n["bridge"] = cross("community"); n["bridge_gr"] = cross("community_tmp")
 P = n[n.perceived_popularity.notna()].reset_index(drop=True); K = n[n.perceived_decile.notna()].reset_index(drop=True)
