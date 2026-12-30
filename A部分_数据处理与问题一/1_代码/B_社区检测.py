@@ -174,7 +174,7 @@ for i in range(len(bp_v)):
 
 r_nb_p, p_nb_p = spearmanr(own_p, nb_p)
 r_nb_c, p_nb_c = spearmanr(own_c, nb_c)
-print(f"  自身偏差与邻居平均偏差：流行度 r = {r_nb_p:.3f} (p = {p_nb_p:.4f})，"
+print(f"  自身偏差与邻居平均偏差（探索性描述，常规 p 值未校正网络依赖）：流行度 r = {r_nb_p:.3f} (p = {p_nb_p:.4f})，"
       f"中心性 r = {r_nb_c:.3f} (p = {p_nb_c:.4f})")
 
 # 5. 自拟问题3：偏差双重性
