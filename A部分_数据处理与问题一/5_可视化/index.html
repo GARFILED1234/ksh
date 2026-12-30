@@ -49,7 +49,7 @@
  <span class="dot" style="background:#fff;border:1.5px dashed #666"></span>无感知值 (null, пунктир（虚线）)
  | размер（大小） = |bias| | золотая рамка（金色边框） = выбранный узел（选中节点） (联动) | форма узла（节点形状） = сообщество（社区）</div>
 
-<div id="info">Кликни по узлу в любом виде — он подсветится во всех（点击任意图表中的节点，该节点会在所有图表中高亮）（所有图表中）</div>
+<div id="info">Кликни по узлу в любом виде — он подсветится во всех（点击任意图表中的节点，该节点会在所有图表中高亮）</div>
 <div id="err"></div>
 
 <div class="row">
@@ -125,7 +125,7 @@ function init(){
 
 function showInfo(n){
   const el = document.getElementById('info');
-  if (!n) { el.textContent = 'Кликни по узлу в любом виде — он подсветится во всех（点击任意图表中的节点，该节点会在所有图表中高亮）（所有图表中）'; return; }
+  if (!n) { el.textContent = 'Кликни по узлу в любом виде — он подсветится во всех（点击任意图表中的节点，该节点会在所有图表中高亮）'; return; }
   const m = document.getElementById('metric').value;
   const b = n['bias_' + m];
   el.innerHTML = `<b>${n.uid}</b> | сообщество（社区）: ${n.community || '孤立点'} | восприятие（感知值）: ${isNum(n.perceived_decile) ? n.perceived_decile : '—'} | реально（实际值） (${m}): ${isNum(n['dec_' + m]) ? n['dec_' + m] : '—'} | <b>отклонение（偏差）: ${isNum(b) ? b : 'null'}</b> (${biasLabel(b)})`;
