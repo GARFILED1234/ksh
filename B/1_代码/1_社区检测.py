@@ -212,9 +212,12 @@ for grp in ["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]:
 
 contingency_data = np.asarray(contingency_data)
 contingency_data = contingency_data[contingency_data.sum(axis=1) > 0]
-chi2, p_chi, _, _ = chi2_contingency(contingency_data)
-p_str = "< 0.001" if p_chi < 0.001 else f"= {p_chi:.4f}"
-print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p {p_str}")
+if len(contingency_data) >= 2 and np.all(contingency_data.sum(axis=0) > 0):
+    chi2, p_chi, _, _ = chi2_contingency(contingency_data)
+    p_str = "< 0.001" if p_chi < 0.001 else f"= {p_chi:.4f}"
+    print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p {p_str}")
+else:
+    print("  有效列联表不足，跳过卡方检验")
 
 # 6. 导出
 print("\n[导出] 可视化数据")
