@@ -20,8 +20,9 @@ sns.set_style("whitegrid")
 # 1. 读取 A 数据和 B 的社区结果
 nodes = pd.read_csv(A_DATA / "nodes.csv")
 comm = pd.read_csv(OUT / "communities_B.csv")
-nodes = nodes.drop(columns=["community"], errors="ignore").merge(
-    comm[["uid", "community"]], on="uid", how="left"
+nodes = nodes.merge(
+    comm[["uid", "community"]].rename(columns={"community": "community_louvain"}),
+    on="uid", how="left"
 )
 nodes = nodes.replace([np.inf, -np.inf], np.nan)
 valid = nodes[(nodes["participant"] == 1) & nodes["perceived_popularity"].notna()].copy()
@@ -45,7 +46,7 @@ def kw_test(data, group_col, value_col, min_n=5):
     return {"组数": k, "样本量": n, "H": h, "p": p, "epsilon_squared": eps}
 
 print("\n问题二：不同班级及 Louvain 社区的偏差差异")
-for group_col, group_name in [("class_id", "班级"), ("community", "Louvain 社区")]:
+for group_col, group_name in [("class_id", "班级"), ("community_louvain", "Louvain 社区")]:
     for value_col, value_name in [
         ("bias_popularity", "流行度偏差"),
         ("bias_betweenness", "介数偏差")
@@ -200,7 +201,7 @@ plt.close(fig)
 
 # 6. 导出 C 页面可用的节点属性；C 当前直接读取 A 的 network.json
 export_cols = [
-    "uid", "class_id", "participant", "community", "indegree", "degree",
+    "uid", "class_id", "participant", "community", "community_louvain", "indegree", "degree",
     "perceived_decile", "bias_popularity",
     "dec_degree", "bias_degree", "dec_betweenness", "bias_betweenness",
     "dec_closeness", "bias_closeness", "dec_eigenvector", "bias_eigenvector",
