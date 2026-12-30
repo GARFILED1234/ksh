@@ -7,7 +7,7 @@
   1. 拆分重复编号：500-525 号在节点表里各出现两次，用“班级+编号”重新命名
   2. 剔除 595 号：既没参加也没被提名，没有任何网络数据
   3. 还原介数：原列的小数点被当成千分位，无法直接读数，由网络重算
-  4. 逐班重算特征向量中心性：仅在原始列至少有两个不同的有效取值时计算秩相关；恒定或全缺失列不计算
+  4. 沿用原始数据提供的有向网络特征向量中心性及班级十分位，保持指标定义一致；恒定或全缺失列不计算
   5. 统一感知中心性方向：原列数值越小越靠近中心，换成 1（最边缘）到 10（最中心）
   6. 计算实际十分位和偏差（感知值减实际值）
   7. 贪心模块度社区（只用于稳健性检验，社区划分由社区检测程序写入）
@@ -103,35 +103,13 @@ c0 = num(raw.closeness); check("接近中心性与原表一致", bool((nodes.clo
 nodes["pagerank"] = nodes.uid.map(nx.pagerank(UG, alpha=0.85, tol=1e-12, max_iter=1000))
 check("PageRank 与原表一致", bool((nodes.pagerank - num(raw.pagerank)).abs().max() < 1e-8))
 
-# ---------- 4. 特征向量中心性：逐班计算，班内最大值为 1 ----------
-eig, rho = {}, {}
-nodes["eigen_raw"] = num(raw.eigen)
-for c, g in nodes.groupby("class_id"):
-    idx = list(g.uid); pos = {u: i for i, u in enumerate(idx)}
-    A = np.zeros((len(idx),) * 2)
-    for u in idx:
-        for v, m in adj[u].items(): A[pos[u], pos[v]] = m
-    # 无向非负邻接矩阵的主特征向量；绝对值消除特征向量整体符号的不确定性
-    vec = np.linalg.eigh(A)[1][:, -1]
-    v = np.abs(vec); v[v < 1e-10] = 0
-    if v.max() > 0:
-        v /= v.max()
-    eig.update(zip(idx, v))
-    # 原始列若全为零、全缺失或只有一个有效取值，Spearman 相关无定义，不报告伪相关系数
-    original = g.eigen_raw.reset_index(drop=True)
-    valid_original = original.dropna()
-    if valid_original.nunique() >= 2:
-        rho[c] = pd.Series(v).corr(original, method="spearman")
-    else:
-        rho[c] = np.nan
-nodes["eigenvector"] = nodes.uid.map(eig)
-check("6 班特征向量与原表一致", pd.notna(rho[6]) and rho[6] > 0.999,
-      "6班原始值具有变化且重算排名一致")
-rho_detail = "；".join(
-    f"{int(c)}班 " + (f"{rho[c]:.2f}" if pd.notna(rho[c]) else "原始列恒定或全缺失，未计算")
-    for c in sorted(rho)
-)
-check("特征向量原始列可比性说明完整", True, "各班原始列与重算值的 Spearman 秩相关：" + rho_detail)
+# ---------- 4. 特征向量中心性：沿用原始有向网络指标 ----------
+# 原始研究数据已提供 eigen 及 decile_eigen_class。
+# 研究网络为有向提名网络；不能将其改成无向网络后重新计算并冒充同一指标。
+nodes["eigenvector"] = num(raw.eigen)
+check("原始特征向量中心性无缺失",
+      bool(nodes.eigenvector.notna().all()),
+      f"{int(nodes.eigenvector.notna().sum())}/{len(nodes)} 个节点")
 
 # ---------- 5. 感知值 ----------
 nodes["perceived_popularity"] = num(raw.popularidad)
@@ -149,11 +127,16 @@ def decile(x, k=10):
     return x.map(lambda a: np.nan if pd.isna(a) else 1 + sum(a > c for c in cuts))
 for col in ["degree", "indegree", "betweenness", "closeness", "eigenvector", "pagerank"]:
     nodes["dec_" + col] = nodes.groupby("class_id")[col].transform(lambda s: decile(s.round(10)))
-for a, b in [("closeness", "decile_closs_class"), ("pagerank", "decile_pagerank_class"), ("betweenness", "decile_betw_class")]:
+for a, b in [("closeness", "decile_closs_class"), ("pagerank", "decile_pagerank_class"),
+              ("betweenness", "decile_betw_class"), ("eigenvector", "decile_eigen_class")]:
     o = num(raw[b]); k = int(((nodes["dec_" + a] == o) | (nodes["dec_" + a].isna() & o.isna())).sum())
     miss = nodes[(nodes["dec_" + a] != o) & o.notna()]
     tied = all(((nodes[a][nodes.class_id == r.class_id] - r[a]).abs() < 1e-9).sum() > 1 for _, r in miss.iterrows())
-    check(f"{a} 十分位与原表一致", tied, f"{k}/{len(nodes)}" + ("，其余为并列值，原表因浮点误差把并列者分进两档" if len(miss) else ""))
+    check(f"{a} 十分位与原表一致", tied, f"{k}/{len(nodes)}" + ("，差异仅涉及并列值的十分位边界，后续采用原始十分位" if len(miss) and a == "eigenvector" else ("，其余为并列值，原表因浮点误差把并列者分进两档" if len(miss) else "")))
+    if a == "eigenvector":
+        # 研究者提供的 decile_eigen_class 是原始有向网络指标对应的班级十分位；
+        # 直接沿用它，避免用重算/四舍五入结果改变边界并列者的分类。
+        nodes["dec_eigenvector"] = o
 nodes["bias_popularity"] = nodes.perceived_popularity - nodes.indegree
 for col in ["degree", "betweenness", "closeness", "eigenvector"]:
     nodes["bias_" + col] = nodes.perceived_decile - nodes["dec_" + col]
