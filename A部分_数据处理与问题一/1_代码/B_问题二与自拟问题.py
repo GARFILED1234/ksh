@@ -131,7 +131,7 @@ print("\n中心性偏差分类一致性：")
 if not agree.empty:
     print(agree.to_string(index=False))
 
-# Bootstrap：对缺失值和无穷值进行过滤，并记录有效次数
+# Bootstrap：个体层面重抽样，未处理班级和网络依赖，区间仅作探索性参考
 print("\nBootstrap：感知中心性与介数十分位的 Spearman 相关")
 boot_data = valid[["dec_betweenness", "perceived_decile"]].dropna()
 boot_data = boot_data[np.isfinite(boot_data).all(axis=1)]
@@ -163,25 +163,33 @@ if len(dual):
     print(f"分类一致率={(pop_type == cent_type).mean():.1%}，共同高估={np.sum((pop_type=='高估') & (cent_type=='高估'))}，"
           f"共同低估={np.sum((pop_type=='低估') & (cent_type=='低估'))}")
 
-valid["入度组"] = pd.cut(
-    valid.indegree, bins=[-0.5, 0.5, 2.5, 4.5, np.inf],
+# 同时高估仅使用两项偏差均有效的共同样本，避免将缺失值误判为“未同时高估”
+dual_valid = valid.dropna(subset=["bias_popularity", "bias_betweenness"]).copy()
+dual_valid = dual_valid[np.isfinite(dual_valid[["bias_popularity", "bias_betweenness"]]).all(axis=1)].copy()
+dual_valid["入度组"] = pd.cut(
+    dual_valid.indegree, bins=[-0.5, 0.5, 2.5, 4.5, np.inf],
     labels=["0（无入度）", "1—2（低）", "3—4（中）", "5+（高）"]
 )
-valid["同时高估"] = (
-    (valid.bias_popularity >= 0.5) & (valid.bias_betweenness >= 0.5)
+dual_valid["同时高估"] = (
+    (dual_valid.bias_popularity >= 0.5) & (dual_valid.bias_betweenness >= 0.5)
 )
-ct = pd.crosstab(valid["入度组"], valid["同时高估"]).reindex(
+ct = pd.crosstab(dual_valid["入度组"], dual_valid["同时高估"]).reindex(
     ["0（无入度）", "1—2（低）", "3—4（中）", "5+（高）"], fill_value=0
 )
 ct.to_csv(OUT / "overestimation_by_degree_B.csv", encoding="utf-8-sig")
-print("\n不同入度组的同时高估比例：")
+print(f"\n不同入度组的同时高估比例（两项偏差共同有效样本 N={len(dual_valid)}）：")
 for group, row in ct.iterrows():
-    n = int(row.sum())
+    n_group = int(row.sum())
     count = int(row.get(True, 0))
-    print(f"{group}：n={n}, 同时高估={count}, 比例={count/n:.1%}" if n else f"{group}：无样本")
+    print(f"{group}：n={n_group}, 同时高估={count}, 比例={count/n_group:.1%}" if n_group else f"{group}：无样本")
 if ct.shape[0] >= 2 and ct.to_numpy().sum() and (ct.sum(axis=0) > 0).all():
-    chi2, p, _, _ = chi2_contingency(ct.to_numpy())
-    print(f"卡方检验：chi2={chi2:.3f}, p={p:.4g}")
+    chi2, p, _, expected = chi2_contingency(ct.to_numpy())
+    if (expected < 5).any():
+        print(f"卡方检验仅作近似参考：chi2={chi2:.3f}, p={p:.4g}；存在期望频数小于5的单元格，需谨慎解释")
+    else:
+        print(f"卡方检验：chi2={chi2:.3f}, p={p:.4g}")
+else:
+    print("列联表有效行列不足，未执行卡方检验")
 
 # 5. 可视化：中心性相关与偏差分布
 fig, axes = plt.subplots(1, 2, figsize=(12, 5))
