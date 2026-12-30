@@ -42,6 +42,7 @@ if selected_font is None:
 plt.rcParams["font.family"] = selected_font
 plt.rcParams["font.sans-serif"] = [selected_font, "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
+print(f"绘图字体：{selected_font}")
 
 # 1. 读取 A 数据和 B 的社区结果
 nodes = pd.read_csv(A_DATA / "nodes.csv")
