@@ -7,7 +7,7 @@
   1. 拆分重复编号：500-525 号在节点表里各出现两次，用“班级+编号”重新命名
   2. 剔除 595 号：既没参加也没被提名，没有任何网络数据
   3. 还原介数：原列的小数点被当成千分位，无法直接读数，由网络重算
-  4. 逐班重算特征向量中心性：原列是在 11 个互不相连的网络上一起算的，只有 6 班有效
+  4. 逐班重算特征向量中心性：原始列仅 6 班有可比较的非恒定值，其余班级为零或缺失，不能用于排名相关性比较
   5. 统一感知中心性方向：原列数值越小越靠近中心，换成 1（最边缘）到 10（最中心）
   6. 计算实际十分位和偏差（感知值减实际值）
   7. 贪心模块度社区（只用于稳健性检验，最终社区由 B 部分的 3_社区检测.py 写入）
@@ -103,10 +103,22 @@ for c, g in nodes.groupby("class_id"):
     A = np.zeros((len(idx),) * 2)
     for u in idx:
         for v, m in adj[u].items(): A[pos[u], pos[v]] = m
-    v = np.abs(np.linalg.eigh(A)[1][:, -1]); v[v < 1e-10] = 0; v /= v.max()
-    eig.update(zip(idx, v)); rho[c] = pd.Series(v).corr(g.eigen_raw.reset_index(drop=True), method="spearman")
+    # 无向非负邻接矩阵的主特征向量；绝对值消除特征向量整体符号的不确定性
+    vec = np.linalg.eigh(A)[1][:, -1]
+    v = np.abs(vec); v[v < 1e-10] = 0
+    if v.max() > 0:
+        v /= v.max()
+    eig.update(zip(idx, v))
+    # 原始列若全为零、全缺失或只有一个有效取值，Spearman 相关无定义，不报告伪相关系数
+    original = g.eigen_raw.reset_index(drop=True)
+    valid_original = original.dropna()
+    if valid_original.nunique() >= 2:
+        rho[c] = pd.Series(v).corr(original, method="spearman")
+    else:
+        rho[c] = np.nan
 nodes["eigenvector"] = nodes.uid.map(eig)
-check("6 班特征向量与原表一致", rho[6] > 0.999, "其余各班与原列的秩相关：" + "，".join(f"{c}班 {r:.2f}" for c, r in rho.items() if c != 6))
+check("6 班特征向量与原表一致", pd.notna(rho[6]) and rho[6] > 0.999,
+      "6班原始值具有变化且重算排名一致；其他班级原始列为零或缺失，无法计算有效秩相关，不将其解释为负相关")
 
 # ---------- 5. 感知值 ----------
 nodes["perceived_popularity"] = num(raw.popularidad)
