@@ -96,8 +96,16 @@ T4 = pd.DataFrame([eta(P, "indegree"), eta(P, "bias_popularity"), eta(K, "dec_be
 T4.to_csv(R / "表4_社区差异.csv", index=False, encoding="utf-8-sig"); print(T4.to_string())
 
 def gap(d, flag, y):              # 有跨社区联系的人 减 只在社区内的人（班内比较）
-    d = d[d[flag].notna()].reset_index(drop=True); xc = center(d[flag].values, d.class_id.values); f = lambda M: (M @ xc) / (xc @ xc)
-    s, z = f(d[y].values.astype(float)), f(shuffle(d, y)); return s, pv(z, s, "two"), len(d)
+    d = d[d[flag].notna()].reset_index(drop=True)
+    if len(d) < 3:
+        return np.nan, np.nan, len(d)
+    xc = center(d[flag].values, d.class_id.values)
+    denom = float(xc @ xc)
+    if not np.isfinite(denom) or denom <= 0:
+        return np.nan, np.nan, len(d)
+    f = lambda M: (M @ xc) / denom
+    s, z = f(d[y].values.astype(float)), f(shuffle(d, y))
+    return s, pv(z, s, "two"), len(d)
 W = nx.Graph(); W.add_nodes_from(sorted(set(und.u))); W.add_edges_from(sorted(map(tuple, np.sort(und[["u", "v"]].values.astype(str), axis=1))))
 def summary(name, d, fl):
     d = d[d[fl].notna()].copy()
