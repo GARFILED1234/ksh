@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Louvain 社区检测、偏差网络聚类检验、偏差双重性分析。
-运行顺序：A/1_数据处理.py → 本脚本 → A/2_问题一分析.py → B/2_问题二与自拟问题.py
+运行顺序：1_数据处理.py → 本脚本 → 2_问题一分析.py → B_问题二与自拟问题.py
 依赖：pandas numpy networkx python-louvain scipy scikit-learn
 """
 from pathlib import Path
@@ -22,7 +22,7 @@ RNG = np.random.default_rng(42)
 # 1. 加载数据
 nodes = pd.read_csv(A_DATA / "nodes.csv")
 edges = pd.read_csv(A_DATA / "edges.csv")
-print(f"加载 A 处理后数据：{len(nodes)} 个节点，{len(edges)} 条边")
+print(f"加载处理后数据：{len(nodes)} 个节点，{len(edges)} 条边")
 
 # 2. 按班级分别进行 Louvain 社区检测
 # 与 A/C 的班级内网络口径一致；互相提名按两条边计权
@@ -214,9 +214,12 @@ for grp in ["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]:
 contingency_data = np.asarray(contingency_data)
 contingency_data = contingency_data[contingency_data.sum(axis=1) > 0]
 if len(contingency_data) >= 2 and np.all(contingency_data.sum(axis=0) > 0):
-    chi2, p_chi, _, _ = chi2_contingency(contingency_data)
+    chi2, p_chi, _, expected = chi2_contingency(contingency_data)
     p_str = "< 0.001" if p_chi < 0.001 else f"= {p_chi:.4f}"
-    print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p {p_str}")
+    if (expected < 5).any():
+        print(f"  卡方检验仅作近似参考（存在期望频数小于5的单元格）：chi2 = {chi2:.2f}，p {p_str}")
+    else:
+        print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p {p_str}")
 else:
     print("  有效列联表不足，跳过卡方检验")
 
