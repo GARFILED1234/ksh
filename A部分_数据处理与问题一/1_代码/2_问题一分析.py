@@ -26,8 +26,12 @@ else: n["community"] = n.community_tmp; src = "备用社区标签（贪心模块
 print("社区来源：", src); out = {}
 
 und = pd.concat([e[["source", "target"]].set_axis(["u", "v"], axis=1), e[["target", "source"]].set_axis(["u", "v"], axis=1)]).drop_duplicates()
-def cross(label):   # 是否有跨社区联系（孤立点为空）
-    m = n.set_index("uid")[label]; return n.uid.map((und.u.map(m) != und.v.map(m)).groupby(und.u).any()).astype(float)
+def cross(label):   # 是否有跨社区联系；仅比较两端社区标签均有效的边
+    m = n.set_index("uid")[label]
+    left, right = und.u.map(m), und.v.map(m)
+    valid_edge = left.notna() & right.notna()
+    edge_cross = (left[valid_edge] != right[valid_edge]).groupby(und.u[valid_edge]).any()
+    return n.uid.map(edge_cross).astype(float)
 n["bridge"] = cross("community"); n["bridge_gr"] = cross("community_tmp")
 P = n[n.perceived_popularity.notna()].reset_index(drop=True); K = n[n.perceived_decile.notna()].reset_index(drop=True)
 
@@ -74,9 +78,19 @@ T3 = pd.DataFrame(rows).round(8); T3.to_csv(R / "表3_回归.csv", index=False, 
 
 # ---------- 4. 社区 ----------
 def eta(d, y):                    # 班内社区之间差异占比，与随机打乱比较
-    d = d[d.community.notna()]; d = d[d.community.map(d.community.value_counts()) >= 3].reset_index(drop=True)
-    g = pd.factorize(d.community)[0]; k = np.bincount(g); Z = np.eye(k.size)[g]; r = center(d[y].values.astype(float), d.class_id.values); d = d.assign(_r=r)
-    f = lambda M: ((M @ Z) ** 2 / k).sum(1) / (r @ r); s, z = f(r[None])[0], f(shuffle(d, "_r"))
+    d = d[d.community.notna()].copy()
+    d = d[d.community.map(d.community.value_counts()) >= 3].reset_index(drop=True)
+    if len(d) < 3 or d.community.nunique() < 2:
+        return {"变量": y, "人数": len(d), "社区数": int(d.community.nunique()),
+                "社区解释比例": np.nan, "随机期望": np.nan, "p": np.nan}
+    g = pd.factorize(d.community)[0]; k = np.bincount(g); Z = np.eye(k.size)[g]
+    r = center(d[y].values.astype(float), d.class_id.values); d = d.assign(_r=r)
+    denom = float(r @ r)
+    if not np.isfinite(denom) or denom <= 0:
+        return {"变量": y, "人数": len(d), "社区数": k.size,
+                "社区解释比例": np.nan, "随机期望": np.nan, "p": np.nan}
+    f = lambda M: ((M @ Z) ** 2 / k).sum(1) / denom
+    s, z = f(r[None])[0], f(shuffle(d, "_r"))
     return {"变量": y, "人数": len(d), "社区数": k.size, "社区解释比例": s, "随机期望": z.mean(), "p": pv(z, s, "more")}
 T4 = pd.DataFrame([eta(P, "indegree"), eta(P, "bias_popularity"), eta(K, "dec_betweenness"), eta(K, "bias_betweenness")]).round(8)
 T4.to_csv(R / "表4_社区差异.csv", index=False, encoding="utf-8-sig"); print(T4.to_string())
@@ -86,8 +100,14 @@ def gap(d, flag, y):              # 有跨社区联系的人 减 只在社区内
     s, z = f(d[y].values.astype(float)), f(shuffle(d, y)); return s, pv(z, s, "two"), len(d)
 W = nx.Graph(); W.add_nodes_from(sorted(set(und.u))); W.add_edges_from(sorted(map(tuple, np.sort(und[["u", "v"]].values.astype(str), axis=1))))
 def summary(name, d, fl):
-    a, pa, m = gap(d, fl, "dec_betweenness"); b, pb, _ = gap(d, fl, "perceived_decile"); q = d.groupby(fl)[["dec_betweenness", "perceived_decile"]].mean()
-    return {"检验": name, "人数": m, "跨社区人数": int(d[fl].sum()), "实际_社区内": q.iloc[0, 0], "实际_跨社区": q.iloc[1, 0], "感知_社区内": q.iloc[0, 1], "感知_跨社区": q.iloc[1, 1],
+    d = d[d[fl].notna()].copy()
+    a, pa, m = gap(d, fl, "dec_betweenness")
+    b, pb, _ = gap(d, fl, "perceived_decile")
+    q = d.groupby(fl)[["dec_betweenness", "perceived_decile"]].mean().reindex([0.0, 1.0])
+    counts = d[fl].value_counts()
+    return {"检验": name, "人数": m, "跨社区人数": int(counts.get(1.0, 0)),
+            "实际_社区内": q.loc[0.0, "dec_betweenness"], "实际_跨社区": q.loc[1.0, "dec_betweenness"],
+            "感知_社区内": q.loc[0.0, "perceived_decile"], "感知_跨社区": q.loc[1.0, "perceived_decile"],
             "实际差（班内）": a, "实际差p": pa, "感知差（班内）": b, "感知差p": pb}
 hi = K.class_id.map(cls.participation) >= 0.8
 # 标签传播本身有随机性，固定种子重复 100 次，取中位数
