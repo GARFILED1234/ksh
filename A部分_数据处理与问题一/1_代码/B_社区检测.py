@@ -248,7 +248,7 @@ viz_cols = [
 ]
 viz = valid[[c for c in viz_cols if c in valid.columns]].copy()
 
-viz.to_csv(OUT / "nodes_bias.csv", index=False, encoding="utf-8-sig")
-print(f"  已导出 {len(viz)} 行到 nodes_bias.csv")
+viz.to_csv(OUT / "nodes_bias_network.csv", index=False, encoding="utf-8-sig")
+print(f"  已导出 {len(viz)} 行到 nodes_bias_network.csv")
 
 print("\n社区检测与补充分析完成")
