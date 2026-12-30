@@ -181,9 +181,14 @@ classes["participation"] = (classes.n_participants / classes.n_nodes).round(3)
 classes["reciprocity"] = classes.class_id.map(edges.groupby("class_id").reciprocal.mean()).round(3)
 classes["modularity_tmp"] = classes.class_id.map(Q).round(3); classes["mean_indegree"] = classes.mean_indegree.round(2)
 
-pp, pc = nodes.perceived_popularity, nodes.perceived_decile
-check("样本量与论文一致", (len(nodes), int(nodes.participant.sum()), int(pp.count()), int(pc.count())) == (603, 499, 484, 474), "603 个节点、499 名参与者、484 人估计人气、474 人估计中心性")
-check("均值与标准差与论文一致", (round(pp.mean(), 2), round(pp.std(), 2), round(pc.mean(), 2), round(pc.std(), 2)) == (3.13, 2.15, 5.74, 2.72), "人气 3.13 (2.15)，中心性十分位 5.74 (2.72)")
+participants = nodes[nodes.participant == 1]
+pp, pc = participants.perceived_popularity, participants.perceived_decile
+check("样本量与论文一致",
+      (len(nodes), int(nodes.participant.sum()), int(pp.count()), int(pc.count())) == (603, 499, 484, 474),
+      "603 个节点、499 名参与者、484 人估计人气、474 人估计中心性；感知样本仅统计参与者")
+check("均值与标准差与论文一致",
+      (round(pp.mean(), 2), round(pp.std(), 2), round(pc.mean(), 2), round(pc.std(), 2)) == (3.13, 2.15, 5.74, 2.72),
+      "参与者人气 3.13 (2.15)，中心性十分位 5.74 (2.72)")
 
 nodes = nodes.drop(columns=["eigen_raw"])
 nodes.to_csv(OUT / "nodes.csv", index=False, encoding="utf-8-sig", float_format="%.10g")
