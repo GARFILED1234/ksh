@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>自我感知中心性 — роль C</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+  body{font-family:-apple-system,Arial,sans-serif;margin:12px;background:#fafafa}
+  h1{margin:0 0 8px;font-size:20px}
+  .controls{display:flex;gap:12px;margin-bottom:6px;align-items:center;flex-wrap:wrap}
+  select,button{padding:5px 8px;font-size:13px}
+  .legend{font-size:12px;margin-bottom:6px;padding:5px 9px;background:#fff;border:1px solid #ddd;border-radius:4px}
+  .dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin:0 3px 0 8px;vertical-align:middle}
+  .row{display:flex;gap:10px;margin-bottom:10px}
+  .chart{background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:4px}
+  #graph{width:100%;height:520px}
+  #scatter{width:100%;height:520px}
+  #matrix{width:100%;height:460px}
+  #treemap{width:100%;height:460px}
+  #info{padding:6px 10px;background:#eef;border-radius:4px;margin-bottom:6px;min-height:18px;font-size:13px}
+  .stats{display:flex;gap:24px;font-size:13px;background:#fff;border:1px solid #e0e0e0;border-radius:6px;padding:8px}
+  .stats b{font-size:18px}
+  #err{color:#b00;font-size:12px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>Воспринимаемая vs реальная центральность (роль C)</h1>
+
+<div class="controls">
+  <label>Класс: <select id="cls"></select></label>
+  <label>Метрика (Вопрос 3): <select id="metric">
+    <option value="degree">degree</option>
+    <option value="betweenness">betweenness</option>
+    <option value="closeness">closeness</option>
+    <option value="eigenvector">eigenvector</option>
+  </select></label>
+  <label>Тип связей: <select id="ties">
+    <option value="all">все</option>
+    <option value="mutual">互选 (взаимные)</option>
+    <option value="one">односторонние (只选/只被选)</option>
+  </select></label>
+  <label>Сообщество: <select id="comm"><option value="all">все</option></select></label>
+  <button id="reset">Сбросить выделение</button>
+</div>
+
+<div class="legend">编码: <span class="dot" style="background:#c62828"></span>高估 (завысил, bias&gt;0)
+ <span class="dot" style="background:#1565c0"></span>低估 (занизил, bias&lt;0)
+ <span class="dot" style="background:#9e9e9e"></span>准确 (≈0)
+ <span class="dot" style="background:#fff;border:1.5px dashed #666"></span>无感知值 (null, пунктир)
+ | размер = |bias| | золотая рамка = выбранный узел (联动) | форма узла = сообщество</div>
+
+<div id="info">Кликни по узлу в любом виде — он подсветится во всех</div>
+<div id="err"></div>
+
+<div class="row">
+  <div class="chart" style="flex:1.3"><div id="graph"></div></div>
+  <div class="chart" style="flex:1"><div id="scatter"></div></div>
+</div>
+<div class="row">
+  <div class="chart" style="flex:1"><div id="matrix"></div></div>
+  <div class="chart" style="flex:1"><div id="treemap"></div></div>
+</div>
+
+<div class="stats">
+  <div>Среднее смещение: <b id="s_mean">—</b></div>
+  <div>Медиана: <b id="s_med">—</b></div>
+  <div>Доля завысивших: <b id="s_over">—</b></div>
+  <div>Узлов с данными: <b id="s_n">—</b></div>
+</div>
+
+<script>
+window.onerror = m => { document.getElementById('err').textContent = 'JS-ошибка: ' + m; };
+
+const gC = echarts.init(document.getElementById('graph'));
+const sC = echarts.init(document.getElementById('scatter'));
+const mC = echarts.init(document.getElementById('matrix'));
+const tC = echarts.init(document.getElementById('treemap'));
+let NODES = [], LINKS = [];
+let sel = null;           // выбранный uid
+const SHAPES = ['circle','rect','triangle','diamond','pin','roundRect','arrow','square'];
+
+// --- загрузка с перебором путей ---
+const DATA_PATH = '../2_处理后数据/';
+Promise.all([
+  fetch(DATA_PATH + 'network.json').then(r => { if (!r.ok) throw new Error('network.json 加载失败'); return r.json(); }),
+  fetch(DATA_PATH + 'communities_B.csv').then(r => { if (!r.ok) throw new Error('communities_B.csv 尚未生成，请先运行 B 社区检测脚本'); return r.text(); })
+]).then(([d, csv]) => {
+  const rows = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  const map = new Map(rows.slice(1).map(line => {
+    const [uid, community] = line.split(',');
+    return [uid, community || null];
+  }));
+  NODES = d.nodes.map(n => ({...n, community: map.has(n.uid) ? map.get(n.uid) : null}));
+  LINKS = d.links;
+  init();
+}).catch(e => { document.getElementById('err').textContent = e.message; });
+
+function biasColor(b){
+  if (b === null || b === undefined) return 'rgba(255,255,255,0)';
+  const v = Math.max(-9, Math.min(9, +b));
+  if (Math.abs(v) < 0.5) return '#9e9e9e';
+  const t = Math.abs(v) / 9;
+  return v > 0
+    ? `rgb(${Math.round(198+40*t)},${Math.round(120-90*t)},${Math.round(120-90*t)})`
+    : `rgb(${Math.round(120-90*t)},${Math.round(120-90*t)},${Math.round(198+40*t)})`;
+}
+function biasLabel(b){
+  if (b === null || b === undefined) return '无感知值';
+  if (Math.abs(b) < 0.5) return '准确';
+  return b > 0 ? '高估 +' + b : '低估 ' + b;
+}
+function isNum(x){ return x !== null && x !== undefined && !isNaN(x); }
+
+function init(){
+  const clsSel = document.getElementById('cls');
+  [...new Set(NODES.filter(n => n.participant === 1).map(n => n.class_id))]
+    .sort((a,b) => a - b).forEach(c => clsSel.add(new Option('Класс ' + c, c)));
+  clsSel.value = 12;
+  ['cls','metric','ties','comm'].forEach(id =>
+    document.getElementById(id).addEventListener('change', render));
+  document.getElementById('reset').onclick = () => { sel = null; showInfo(null); render(); };
+  window.addEventListener('resize', () => [gC,sC,mC,tC].forEach(c => c.resize()));
+  render();
+}
+
+function showInfo(n){
+  const el = document.getElementById('info');
+  if (!n) { el.textContent = 'Кликни по узлу в любом виде — он подсветится во всех'; return; }
+  const m = document.getElementById('metric').value;
+  const b = n['bias_' + m];
+  el.innerHTML = `<b>${n.uid}</b> | сообщество: ${n.community || '孤立点'} | восприятие: ${isNum(n.perceived_decile) ? n.perceived_decile : '—'} | реально (${m}): ${isNum(n['dec_' + m]) ? n['dec_' + m] : '—'} | <b>отклонение: ${isNum(b) ? b : 'null'}</b> (${biasLabel(b)})`;
+}
+
+function render(){
+  const cls = +document.getElementById('cls').value;
+  const metric = document.getElementById('metric').value;
+  const ties = document.getElementById('ties').value;
+  const commF = document.getElementById('comm').value;
+  const biasCol = 'bias_' + metric, decCol = 'dec_' + metric;
+
+  const clsNodes = NODES.filter(n => n.class_id === cls);
+  const comms = [...new Set(clsNodes.map(n => n.community).filter(Boolean))].sort();
+  const cur = document.getElementById('comm').value;
+  const cSel = document.getElementById('comm');
+  cSel.innerHTML = '<option value="all">все</option>' +
+    comms.map(c => `<option value="${c}" ${c === cur ? 'selected' : ''}>${c}</option>`).join('');
+
+  let nodes = clsNodes.filter(n => n.participant === 1);
+  if (commF !== 'all') nodes = nodes.filter(n => n.community === commF);
+  let links = LINKS.filter(l => l.class_id === cls);
+  if (ties === 'mutual') links = links.filter(l => l.reciprocal === 1);
+  if (ties === 'one') links = links.filter(l => l.reciprocal === 0);
+  const inSet = new Set(nodes.map(n => n.uid));
+  links = links.filter(l => inSet.has(l.source) && inSet.has(l.target));
+
+  // --- статистика ---
+  const biases = nodes.map(n => n[biasCol]).filter(isNum).map(Number);
+  document.getElementById('s_mean').textContent = biases.length ? (biases.reduce((a,b)=>a+b,0)/biases.length).toFixed(2) : '—';
+  document.getElementById('s_med').textContent = biases.length ? [...biases].sort((a,b)=>a-b)[Math.floor(biases.length/2)] : '—';
+  document.getElementById('s_over').textContent = biases.length ? ((biases.filter(b=>b>0).length/biases.length*100).toFixed(0)+'%') : '—';
+  document.getElementById('s_n').textContent = biases.length;
+
+  // --- своя layout: сообщества = кластеры ---
+  const groups = {};
+  nodes.forEach(n => { const c = n.community || '∅'; (groups[c] = groups[c] || []).push(n); });
+  const keys = Object.keys(groups);
+  const R = 320, CX = 500, CY = 500;
+  keys.forEach((k, i) => {
+    const a = 2 * Math.PI * i / keys.length;
+    const cx = CX + R * Math.cos(a), cy = CY + R * Math.sin(a);
+    const mem = groups[k];
+    const r = 45 + mem.length * 4;
+    mem.forEach((n, j) => {
+      const b = 2 * Math.PI * j / mem.length;
+      n._x = cx + r * Math.cos(b); n._y = cy + r * Math.sin(b);
+    });
+    groups[k]._c = [cx, cy, r];
+  });
+
+  const commIdx = {}; keys.forEach((k,i) => commIdx[k] = i);
+
+  // ===== ВИД 1: NODE-LINK (фон=сообщество, цвет=bias, форма=сообщество) =====
+  try {
+    const bg = keys.map(k => ({
+      value: [groups[k]._c[0], groups[k]._c[1]],
+      name: k,
+      symbolSize: groups[k]._c[2] * 2,
+      itemStyle: { color: 'rgba(150,150,150,0.10)', borderColor: 'rgba(120,120,120,0.4)', borderWidth: 1 },
+      label: { show: true, formatter: k, color: '#888', fontSize: 10 }
+    }));
+    const lineData = links.map(l => {
+      const s = nodes.find(n => n.uid === l.source), t = nodes.find(n => n.uid === l.target);
+      return { coords: [[s._x, s._y], [t._x, t._y]],
+        lineStyle: { color: l.reciprocal === 1 ? '#7aa7e0' : '#ccc', width: l.reciprocal === 1 ? 1.6 : 0.7 } };
+    });
+    const nodeData = nodes.map(n => ({
+      value: [n._x, n._y], name: n.uid,
+      symbol: SHAPES[commIdx[n.community || '∅'] % SHAPES.length],
+      symbolSize: isNum(n[biasCol]) ? Math.max(10, Math.abs(n[biasCol]) * 2 + 8) : 12,
+      itemStyle: {
+        color: biasColor(n[biasCol]),
+        borderColor: n.uid === sel ? 'gold' : '#333',
+        borderWidth: n.uid === sel ? 4 : 1,
+        borderType: isNum(n[biasCol]) ? 'solid' : 'dashed'
+      },
+      label: { show: true, formatter: n.uid.split('_')[1], fontSize: 8, position: 'top' }
+    }));
+    gC.setOption({
+      animationDurationUpdate: 500,
+      title: { text: `Node-Link (цвет=bias_${metric}, связи: ${ties === 'all' ? 'все' : ties === 'mutual' ? '互选' : 'односторонние'})`, left: 6, textStyle:{fontSize:13} },
+      tooltip: { formatter: p => p.seriesType === 'scatter' && p.name ? `${p.name}<br/>${biasLabel((nodes.find(n=>n.uid===p.name)||{})[biasCol])}<br/>社区: ${(nodes.find(n=>n.uid===p.name)||{}).community || '孤立点'}` : '' },
+      grid: { left: 0, right: 0, top: 30, bottom: 0 },
+      xAxis: { show: false, min: 0, max: 1000 },
+      yAxis: { show: false, min: 0, max: 1000 },
+      series: [
+        { type: 'scatter', data: bg, silent: true, z: 1 },
+        { type: 'lines', coordinateSystem: 'cartesian2d', data: lineData, z: 2, silent: true },
+        { type: 'scatter', data: nodeData, z: 3 }
+      ]
+    }, true);
+  } catch (e) { document.getElementById('err').textContent += '\ngraph: ' + e; }
+
+  // ===== ВИД 2: SCATTER восприятие vs реальность =====
+  try {
+    const pts = nodes
+      .filter(n => isNum(n[biasCol]) && isNum(n.perceived_decile) && isNum(n[decCol]))
+      .map(n => ({
+        value: [n[decCol], n.perceived_decile, n[biasCol]], name: n.uid,
+        itemStyle: { color: biasColor(n[biasCol]),
+          borderColor: n.uid === sel ? 'gold' : '#333',
+          borderWidth: n.uid === sel ? 4 : 1 }
+      }));
+    sC.setOption({
+      animationDurationUpdate: 500,
+      title: { text: `Восприятие vs реальность (${metric})`, left: 6, textStyle:{fontSize:13} },
+      tooltip: { formatter: p => p.data && p.data.name ? `${p.data.name}<br/>реально: ${p.value[0]}, восприятие: ${p.value[1]}<br/>${biasLabel(p.value[2])}` : '' },
+      toolbox: { feature: { brush: { type: ['rect','clear'] } } },
+      brush: { xAxisIndex: 0, throttleType: 'debounce', throttleDelay: 200 },
+      grid: { left: 45, bottom: 40 },
+      xAxis: { name: 'dec_' + metric, min: 0.5, max: 10.5 },
+      yAxis: { name: 'perceived_decile', min: 0.5, max: 10.5 },
+      series: [
+        { type: 'line', data: [[1,1],[10,10]], symbol: 'none', silent: true,
+          lineStyle: { color: '#999', type: 'dashed' } },
+        { type: 'scatter', data: pts, symbolSize: d => Math.max(8, Math.abs(d[2]) * 2 + 6) }
+      ]
+    }, true);
+  } catch (e) { document.getElementById('err').textContent += '\nscatter: ' + e; }
+
+  // ===== ВИД 3: МАТРИЦА СМЕЖНОСТИ (узлы, по сообществам) =====
+  try {
+    const sorted = [...nodes].sort((a,b) =>
+      (a.community || '∅').localeCompare(b.community || '∅') || a.uid.localeCompare(b.uid));
+    const idx = new Map(sorted.map((n,i) => [n.uid, i]));
+    const md = [];
+    links.forEach(l => {
+      const i = idx.get(l.source), j = idx.get(l.target);
+      if (i !== undefined && j !== undefined) { md.push([i, j, 1]); md.push([j, i, 1]); }
+    });
+    mC.setOption({
+      title: { text: `Матрица смежности (${metric}) — порядок по сообществам`, left: 6, textStyle:{fontSize:13} },
+      tooltip: { formatter: p => p.value ? `${sorted[p.value[0]].uid} ↔ ${sorted[p.value[1]].uid}` : '' },
+      grid: { left: 55, bottom: 55 },
+      xAxis: { type: 'category', data: sorted.map(n => n.uid.split('_')[1]),
+        axisLabel: { fontSize: 6, rotate: 90 }, splitArea: { show: true } },
+      yAxis: { type: 'category', data: sorted.map(n => n.uid.split('_')[1]),
+        axisLabel: { fontSize: 6 }, splitArea: { show: true } },
+      visualMap: { show: false, min: 0, max: 1, inRange: { color: ['#fff','#1565c0'] } },
+      series: [{ type: 'heatmap', data: md,
+        emphasis: { itemStyle: { borderColor: 'gold', borderWidth: 2 } } }]
+    }, true);
+    mC.__sorted = sorted;
+  } catch (e) { document.getElementById('err').textContent += '\nmatrix: ' + e; }
+
+  // ===== ВИД 4: TREEMAP иерархия =====
+  try {
+    const tree = { name: 'Класс ' + cls, children: keys.map(k => ({
+      name: k,
+      children: groups[k].map(n => ({
+        name: n.uid,
+        value: Math.max(1, n.degree || 1),
+        itemStyle: { color: biasColor(n[biasCol]),
+          borderColor: n.uid === sel ? 'gold' : '#fff',
+          borderWidth: n.uid === sel ? 3 : 1 }
+      }))
+    })) };
+    tC.setOption({
+      title: { text: `Иерархия: класс→сообщество→узел (цвет=bias_${metric})`, left: 6, textStyle:{fontSize:13} },
+      tooltip: { formatter: p => {
+        const path = (p.treePathInfo || []).map(t => t.name).join(' → ');
+        const node = NODES.find(n => n.uid === p.name);
+        return path + (node ? '<br/>' + biasLabel(node[biasCol]) : '');
+      } },
+      series: [{ type: 'treemap', data: [tree], roam: false, leafDepth: 2,
+        breadcrumb: { show: true }, label: { fontSize: 9, formatter: p => p.name.split('_')[1] },
+        upperLabel: { show: true, height: 16 } }]
+    }, true);
+  } catch (e) { document.getElementById('err').textContent += '\ntreemap: ' + e; }
+
+  // предупреждение о неустойчивом eigenvector (из 核对记录)
+  if (metric === 'eigenvector' && (cls === 5 || cls === 71)) {
+    document.getElementById('err').textContent =
+      '⚠ 稳健性: по 核对记录, eigenvector классов 5 и 71 имеет отрицательную ранговую корреляцию с оригиналом (−0.44 / −0.56) — выводы по этой метрике для данного класса нестабильны.';
+  } else if (!document.getElementById('err').textContent.startsWith('JS') &&
+             !document.getElementById('err').textContent.includes('graph:') &&
+             !document.getElementById('err').textContent.includes('scatter:')) {
+    document.getElementById('err').textContent = '';
+  }
+}
+
+// ===== ЛИНКИНГ =====
+gC.on('click', p => { if (p.componentType === 'series' && p.seriesType === 'scatter' && p.name && p.name.startsWith('C')) {
+  sel = p.name; showInfo(NODES.find(n => n.uid === sel)); render(); } });
+sC.on('click', p => { if (p.data && p.data.name) { sel = p.data.name; showInfo(NODES.find(n => n.uid === sel)); render(); } });
+sC.on('brushSelected', p => {
+  const s = p.batch[0] && p.batch[0].selected[1];
+  if (s && s.dataIndex.length) {
+    const opt = sC.getOption();
+    sel = opt.series[1].data[s.dataIndex[0]].name;
+    showInfo(NODES.find(n => n.uid === sel)); render();
+  }
+});
+mC.on('click', p => {
+  if (p.value && mC.__sorted) { sel = mC.__sorted[p.value[0]].uid; showInfo(NODES.find(n => n.uid === sel)); render(); }
+});
+tC.on('click', p => { if (p.name && p.name.startsWith('C')) { sel = p.name; showInfo(NODES.find(n => n.uid === sel)); render(); } });
+</script>
+</body>
+</html>
