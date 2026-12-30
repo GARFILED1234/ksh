@@ -19,9 +19,9 @@ RNG = np.random.default_rng(42)
 sns.set_style("whitegrid")
 # 显式注册 Windows 中文字体文件，避免字体缓存/默认 Arial 导致中文缺字
 font_candidates = [
-    (Path(r"C:\\Windows\\Fonts\\msyh.ttc"), "Microsoft YaHei"),
-    (Path(r"C:\\Windows\\Fonts\\simhei.ttf"), "SimHei"),
-    (Path(r"C:\\Windows\\Fonts\\simsun.ttc"), "SimSun"),
+    (Path("C:/Windows/Fonts/msyh.ttc"), "Microsoft YaHei"),
+    (Path("C:/Windows/Fonts/simhei.ttf"), "SimHei"),
+    (Path("C:/Windows/Fonts/simsun.ttc"), "SimSun"),
 ]
 selected_font = None
 for font_path, font_name in font_candidates:
