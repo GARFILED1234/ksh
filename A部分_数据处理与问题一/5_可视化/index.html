@@ -28,18 +28,18 @@
 
 <div class="controls">
   <label>Класс（班级）: <select id="cls"></select></label>
-  <label>Метрика (Вопрос 3): <select id="metric">
+  <label>Метрика（指标）（Вопрос 3（问题 3））: <select id="metric">
     <option value="degree">degree</option>
     <option value="betweenness">betweenness</option>
     <option value="closeness">closeness</option>
     <option value="eigenvector">eigenvector</option>
   </select></label>
-  <label>Тип связей: <select id="ties">
+  <label>Тип связей（关系类型）: <select id="ties">
     <option value="all">все（全部）</option>
     <option value="mutual">互选 (взаимные（相互的）)</option>
     <option value="one">односторонние（单向的） (只选/只被选)</option>
   </select></label>
-  <label>Сообщество: <select id="comm"><option value="all">все（全部）</option></select></label>
+  <label>Сообщество（社区）: <select id="comm"><option value="all">все（全部）</option></select></label>
   <button id="reset">Сбросить выделение（重置选择）</button>
 </div>
 
@@ -49,7 +49,7 @@
  <span class="dot" style="background:#fff;border:1.5px dashed #666"></span>无感知值 (null, пунктир（虚线）)
  | размер（大小） = |bias| | золотая рамка（金色边框） = выбранный узел（选中节点） (联动) | форма узла（节点形状） = сообщество（社区）</div>
 
-<div id="info">Кликни по узлу в любом виде — он подсветится во все（全部）х</div>
+<div id="info">Кликни по узлу в любом виде — он подсветится во всех（点击任意图表中的节点，该节点会在所有图表中高亮）（所有图表中）</div>
 <div id="err"></div>
 
 <div class="row">
@@ -125,7 +125,7 @@ function init(){
 
 function showInfo(n){
   const el = document.getElementById('info');
-  if (!n) { el.textContent = 'Кликни по узлу в любом виде — он подсветится во все（全部）х'; return; }
+  if (!n) { el.textContent = 'Кликни по узлу в любом виде — он подсветится во всех（点击任意图表中的节点，该节点会在所有图表中高亮）（所有图表中）'; return; }
   const m = document.getElementById('metric').value;
   const b = n['bias_' + m];
   el.innerHTML = `<b>${n.uid}</b> | сообщество（社区）: ${n.community || '孤立点'} | восприятие（感知值）: ${isNum(n.perceived_decile) ? n.perceived_decile : '—'} | реально（实际值） (${m}): ${isNum(n['dec_' + m]) ? n['dec_' + m] : '—'} | <b>отклонение（偏差）: ${isNum(b) ? b : 'null'}</b> (${biasLabel(b)})`;
@@ -232,7 +232,7 @@ function render(){
       }));
     sC.setOption({
       animationDurationUpdate: 500,
-      title: { text: `Восприятие vs реально（实际值）сть (${metric})`, left: 6, textStyle:{fontSize:13} },
+      title: { text: `Восприятие vs реальность（感知与现实） (${metric})`, left: 6, textStyle:{fontSize:13} },
       tooltip: { formatter: p => p.data && p.data.name ? `${p.data.name}<br/>реально（实际值）: ${p.value[0]}, восприятие（感知值）: ${p.value[1]}<br/>${biasLabel(p.value[2])}` : '' },
       toolbox: { feature: { brush: { type: ['rect','clear'] } } },
       brush: { xAxisIndex: 0, throttleType: 'debounce', throttleDelay: 200 },
@@ -285,7 +285,7 @@ function render(){
       }))
     })) };
     tC.setOption({
-      title: { text: `Иерархия: класс→сообщество（社区）→узел (цвет（颜色）=bias_${metric})`, left: 6, textStyle:{fontSize:13} },
+      title: { text: `Иерархия（层级结构）: класс（班级）→сообщество（社区）→узел（节点） (цвет（颜色）=bias_${metric})`, left: 6, textStyle:{fontSize:13} },
       tooltip: { formatter: p => {
         const path = (p.treePathInfo || []).map(t => t.name).join(' → ');
         const node = NODES.find(n => n.uid === p.name);
