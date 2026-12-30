@@ -1,0 +1,80 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261230222311
+Username: OLYMPIC123\30484
+RunAs User: OLYMPIC123\30484
+Configuration Name: 
+Machine: OLYMPIC123 (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
+Process ID: 22612
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+Transcript started, output file is .\测试运行记录.txt
+PS D:\可视化\A部分_数据处理与问题一>
+PS D:\可视化\A部分_数据处理与问题一>
+(base) try {
+    # 1. 检查所有 Python 脚本语法
+    Write-Host "`n========== 第一步：语法检查 ==========" -ForegroundColor Cyan
+    python -m compileall -q "1_代码"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Python 语法检查失败。"
+    }
+
+    # 2. 按正确顺序运行四个脚本
+    $scripts = @(
+        "1_代码\1_数据处理.py",
+        "1_代码\B_社区检测.py",
+        "1_代码\2_问题一分析.py",
+        "1_代码\B_问题二与自拟问题.py"
+    )
+
+    foreach ($script in $scripts) {
+        Write-Host "`n========== 正在运行：$script ==========" -ForegroundColor Cyan
+
+        python -u $script
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "脚本运行失败：$script。已停止后续步骤。"
+        }
+
+        Write-Host "运行成功：$script" -ForegroundColor Green
+    }
+
+    Write-Host "`n========== 四个脚本全部运行结束 ==========" -ForegroundColor Green
+}
+finally {
+    Stop-Transcript
+}
+
+========== 第一步：语法检查 ==========
+
+
+========== 正在运行：1_代码\1_数据处理.py ==========
+
+运行成功：1_代码\1_数据处理.py
+
+========== 正在运行：1_代码\B_社区检测.py ==========
+
+运行成功：1_代码\B_社区检测.py
+
+========== 正在运行：1_代码\2_问题一分析.py ==========
+
+运行成功：1_代码\2_问题一分析.py
+
+========== 正在运行：1_代码\B_问题二与自拟问题.py ==========
+
+运行成功：1_代码\B_问题二与自拟问题.py
+
+========== 四个脚本全部运行结束 ==========
+**********************
+Windows PowerShell transcript end
+End time: 20261230222410
+**********************
