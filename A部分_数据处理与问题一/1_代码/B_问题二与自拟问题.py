@@ -96,6 +96,7 @@ def kw_test(data, group_col, value_col, min_n=5):
     return {"组数": k, "样本量": n, "H": h, "p": p, "epsilon_squared": eps}
 
 print("\n问题二：不同班级及 Louvain 社区的偏差差异")
+print("注：Kruskal-Wallis 仅纳入组内有效样本量至少 5 人的组；四项检验统一进行 Holm 校正。")
 kw_rows = []
 for group_col, group_name in [("class_id", "班级"), ("community_louvain", "Louvain 社区")]:
     for value_col, value_name in [
