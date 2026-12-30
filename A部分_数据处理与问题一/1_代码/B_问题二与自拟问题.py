@@ -8,6 +8,7 @@ from scipy.stats import spearmanr, kruskal, mannwhitneyu, chi2_contingency
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 import seaborn as sns
 
 BASE = Path(__file__).resolve().parents[1]
@@ -16,6 +17,15 @@ OUT = BASE / "4_B部分结果"
 OUT.mkdir(parents=True, exist_ok=True)
 RNG = np.random.default_rng(42)
 sns.set_style("whitegrid")
+# 优先使用 Windows 常见中文字体，避免图表中文缺字
+available_fonts = {font.name for font in font_manager.fontManager.ttflist}
+cjk_candidates = ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Arial Unicode MS"]
+selected_font = next((name for name in cjk_candidates if name in available_fonts), None)
+if selected_font:
+    plt.rcParams["font.sans-serif"] = [selected_font, "DejaVu Sans"]
+else:
+    plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
 
 # 1. 读取 A 数据和 B 的社区结果
 nodes = pd.read_csv(A_DATA / "nodes.csv")
@@ -205,6 +215,7 @@ plot_cols = [f"bias_{m}" for m, _ in metrics if f"bias_{m}" in valid]
 plot_labels = [label for m, label in metrics if f"bias_{m}" in valid]
 if plot_cols:
     sns.boxplot(data=valid[plot_cols], ax=axes[1])
+    axes[1].set_xticks(range(len(plot_labels)))
     axes[1].set_xticklabels(plot_labels, rotation=25)
     axes[1].set_ylabel("感知值－实际值")
     axes[1].set_title("不同中心性指标的偏差分布")
