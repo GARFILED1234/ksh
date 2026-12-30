@@ -47,9 +47,11 @@ print(f"绘图字体：{selected_font}")
 # 1. 读取 A 数据和 B 的社区结果
 nodes = pd.read_csv(A_DATA / "nodes.csv")
 comm = pd.read_csv(OUT / "communities_B.csv")
+if comm["uid"].duplicated().any():
+    raise ValueError("communities_B.csv 中 uid 不唯一，拒绝进行可能扩增样本的合并")
 nodes = nodes.merge(
     comm[["uid", "community"]].rename(columns={"community": "community_louvain"}),
-    on="uid", how="left"
+    on="uid", how="left", validate="one_to_one"
 )
 nodes = nodes.replace([np.inf, -np.inf], np.nan)
 participants = nodes[nodes["participant"] == 1].copy()
