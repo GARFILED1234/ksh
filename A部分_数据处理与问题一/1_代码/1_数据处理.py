@@ -42,6 +42,14 @@ cls = edg["from"].map(own)
 edges = pd.DataFrame({"source": "C" + cls + "_" + edg["from"], "target": "C" + cls + "_" + edg["to"],
                       "class_id": cls.astype(int)})
 check("每条边两端都能找到节点", set(edges.source) | set(edges.target) <= set(raw.uid), f"{len(edges)} 条边")
+check("提名边没有重复记录", not edges.duplicated(["source", "target"]).any())
+check("提名关系不存在自环", bool((edges.source != edges.target).all()))
+uid_class = raw.set_index("uid").class_all.astype(int)
+source_class = edges.source.map(uid_class)
+target_class = edges.target.map(uid_class)
+check("提名关系均发生在同一班级",
+      bool(source_class.eq(target_class).all() and source_class.eq(edges.class_id).all()),
+      f"{int(source_class.eq(target_class).sum())}/{len(edges)} 条边")
 
 # ---------- 2. 剔除无网络数据的记录 ----------
 drop = raw[raw.indegree == "NA"]
