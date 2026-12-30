@@ -180,8 +180,14 @@ print(f"  自身偏差与邻居平均偏差：流行度 r = {r_nb_p:.3f} (p = {p
 # 5. 自拟问题3：偏差双重性
 print("\n[自拟问题3] 偏差双重性")
 
-r_dual, p_dual = spearmanr(valid.bias_popularity, valid.bias_betweenness)
-print(f"  流行度偏差 vs 中心性偏差：r = {r_dual:.4f}，p = {p_dual:.4f}")
+# 两类偏差均须为有限值；缺失值不能被默认归入“准确”类别
+dual_valid = valid.dropna(subset=["bias_popularity", "bias_betweenness"]).copy()
+dual_valid = dual_valid[np.isfinite(dual_valid[["bias_popularity", "bias_betweenness"]]).all(axis=1)].copy()
+if len(dual_valid) >= 3 and dual_valid.bias_popularity.nunique() > 1 and dual_valid.bias_betweenness.nunique() > 1:
+    r_dual, p_dual = spearmanr(dual_valid.bias_popularity, dual_valid.bias_betweenness)
+    print(f"  流行度偏差 vs 中心性偏差：r = {r_dual:.4f}，p = {p_dual:.4f}，共同有效样本 N={len(dual_valid)}")
+else:
+    print(f"  两类偏差共同有效样本不足或变量恒定（N={len(dual_valid)}），未计算 Spearman 相关")
 
 def bias_type(values):
     return pd.Series(np.select(
@@ -189,22 +195,24 @@ def bias_type(values):
         ["低估", "高估"], default="准确"
     ), index=values.index, dtype="object")
 
-valid["pop_type"] = bias_type(valid.bias_popularity)
-valid["cent_type"] = bias_type(valid.bias_betweenness)
+dual_valid["pop_type"] = bias_type(dual_valid.bias_popularity)
+dual_valid["cent_type"] = bias_type(dual_valid.bias_betweenness)
 
-ct = pd.crosstab(valid.pop_type, valid.cent_type)
-consistent = np.diag(ct.values).sum() / ct.values.sum()
-both_over = ((valid.pop_type == "高估") & (valid.cent_type == "高估")).sum()
-both_under = ((valid.pop_type == "低估") & (valid.cent_type == "低估")).sum()
+ct = pd.crosstab(dual_valid.pop_type, dual_valid.cent_type).reindex(
+    index=["低估", "准确", "高估"], columns=["低估", "准确", "高估"], fill_value=0
+)
+consistent = np.diag(ct.to_numpy()).sum() / ct.to_numpy().sum() if ct.to_numpy().sum() else np.nan
+both_over = ((dual_valid.pop_type == "高估") & (dual_valid.cent_type == "高估")).sum()
+both_under = ((dual_valid.pop_type == "低估") & (dual_valid.cent_type == "低估")).sum()
 
 print(f"  交叉表一致率：{consistent:.1%}，同高估 {both_over} 人，同低估 {both_under} 人")
 
-# 组间比例差异卡方检验
+# 组间比例差异卡方检验，仅纳入两项偏差共同有效的样本
 print("  按入度分组（含卡方检验）：")
 contingency_data = []
 
 for grp in ["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]:
-    sub = valid[valid.deg_group == grp]
+    sub = dual_valid[dual_valid.deg_group == grp]
     bo = ((sub.pop_type == "高估") & (sub.cent_type == "高估")).sum()
     not_bo = len(sub) - bo
     contingency_data.append([bo, not_bo])
