@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 问题一：哪些人高估或低估了自己？偏差和实际网络位置（度、介数、所在社区）有什么关系？
-运行顺序：1_数据处理.py → B 部分的 3_社区检测.py → 本脚本 → B 部分的 4_问题二与自拟问题.py      依赖：pandas numpy scipy statsmodels networkx matplotlib
+运行顺序：1_数据处理.py → B_社区检测.py → 本脚本 → B_问题二与自拟问题.py      依赖：pandas numpy scipy statsmodels networkx matplotlib
 
 判断“偏差与实际位置有关”时要小心：偏差 = 感知 - 实际，只要实际值高，偏差就容易为负，
 哪怕所有人都在瞎猜。所以这里用置换检验作对照：在班内随机打乱感知值，模拟“对自己的位置一无所知”。
@@ -21,8 +21,8 @@ BASE = Path(__file__).resolve().parents[1]; D, R = BASE / "2_处理后数据", B
 rng = np.random.default_rng(2026); N = 5000
 n = pd.read_csv(D / "nodes.csv"); e = pd.read_csv(D / "edges.csv"); cls = pd.read_csv(D / "classes.csv").set_index("class_id")
 f_b = D / "communities_B.csv"
-if f_b.exists(): n["community"] = n.uid.map(pd.read_csv(f_b).set_index("uid").community); src = "B 的最终社区（Louvain）"
-else: n["community"] = n.community_tmp; src = "临时社区标签（贪心模块度）"
+if f_b.exists(): n["community"] = n.uid.map(pd.read_csv(f_b).set_index("uid").community); src = "Louvain 社区划分"
+else: n["community"] = n.community_tmp; src = "备用社区标签（贪心模块度）"
 print("社区来源：", src); out = {}
 
 und = pd.concat([e[["source", "target"]].set_axis(["u", "v"], axis=1), e[["target", "source"]].set_axis(["u", "v"], axis=1)]).drop_duplicates()
@@ -64,11 +64,12 @@ B1.round(3).to_csv(R / "表2a_按入度分组.csv", index=False, encoding="utf-8
 print(B1.round(2).to_string(), "\n", B2.round(2).to_string())
 
 # ---------- 3. 回归：哪些网络特征影响自我感知（班级固定效应） ----------
+# 班级数仅11个，常规聚类稳健标准误的小聚类数推断可能偏乐观；同时报告 HC3 作为敏感性参考。
 rows = []
 for name, d, y in [("感知人气", P, "perceived_popularity"), ("感知人气（剔除填 25 的 1 人）", P[P.outlier_popularity == 0], "perceived_popularity"), ("感知中心性", K, "perceived_decile")]:
     d = d.assign(log_betw=np.log1p(d.betweenness)); xs = ["indegree", "outdegree", "log_betw", "female"]
     m0 = smf.ols(y + "~" + "+".join(xs) + "+C(class_id)", d); m1, m2 = m0.fit(cov_type="cluster", cov_kwds={"groups": d.class_id}), m0.fit(cov_type="HC3")
-    for x in xs: rows.append({"因变量": name, "人数": int(m1.nobs), "R2": m1.rsquared, "自变量": x, "系数": m1.params[x], "p_班级聚类": m1.pvalues[x], "p_HC3": m2.pvalues[x]})
+    for x in xs: rows.append({"因变量": name, "人数": int(m1.nobs), "班级数": int(d.class_id.nunique()), "R2": m1.rsquared, "自变量": x, "系数": m1.params[x], "p_班级聚类": m1.pvalues[x], "p_HC3": m2.pvalues[x], "推断说明": "仅11个班级，聚类稳健p值需谨慎解释；HC3作为敏感性参考"})
 T3 = pd.DataFrame(rows).round(8); T3.to_csv(R / "表3_回归.csv", index=False, encoding="utf-8-sig"); print(T3.to_string())
 
 # ---------- 4. 社区 ----------
