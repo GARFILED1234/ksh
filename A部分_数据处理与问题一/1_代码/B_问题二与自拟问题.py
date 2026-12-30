@@ -176,14 +176,16 @@ dual_valid["同时高估"] = (
 ct = pd.crosstab(dual_valid["入度组"], dual_valid["同时高估"]).reindex(
     ["0（无入度）", "1—2（低）", "3—4（中）", "5+（高）"], fill_value=0
 )
+# 输出保留所有预设组别；检验时剔除全零行列，避免空组导致卡方检验报错
 ct.to_csv(OUT / "overestimation_by_degree_B.csv", encoding="utf-8-sig")
 print(f"\n不同入度组的同时高估比例（两项偏差共同有效样本 N={len(dual_valid)}）：")
 for group, row in ct.iterrows():
     n_group = int(row.sum())
     count = int(row.get(True, 0))
     print(f"{group}：n={n_group}, 同时高估={count}, 比例={count/n_group:.1%}" if n_group else f"{group}：无样本")
-if ct.shape[0] >= 2 and ct.to_numpy().sum() and (ct.sum(axis=0) > 0).all():
-    chi2, p, _, expected = chi2_contingency(ct.to_numpy())
+ct_test = ct.loc[ct.sum(axis=1) > 0, ct.sum(axis=0) > 0]
+if ct_test.shape[0] >= 2 and ct_test.shape[1] >= 2:
+    chi2, p, _, expected = chi2_contingency(ct_test.to_numpy())
     if (expected < 5).any():
         print(f"卡方检验仅作近似参考：chi2={chi2:.3f}, p={p:.4g}；存在期望频数小于5的单元格，需谨慎解释")
     else:
