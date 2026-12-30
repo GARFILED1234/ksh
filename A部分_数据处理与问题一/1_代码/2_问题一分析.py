@@ -100,6 +100,7 @@ def eta(d, y):                    # 班内社区之间差异占比，与随机�
     f = lambda M: ((M @ Z) ** 2 / k).sum(1) / denom
     s, z = f(r[None])[0], f(shuffle(d, "_r"))
     return {"变量": y, "人数": len(d), "社区数": k.size, "社区解释比例": s, "随机期望": z.mean(), "p": pv(z, s, "more")}
+print("社区差异检验仅纳入社区样本量至少 3 人的组；表中报告实际纳入人数和社区数。")
 T4 = pd.DataFrame([eta(P, "indegree"), eta(P, "bias_popularity"), eta(K, "dec_betweenness"), eta(K, "bias_betweenness")]).round(8)
 T4.to_csv(R / "表4_社区差异.csv", index=False, encoding="utf-8-sig"); print(T4.to_string())
 
