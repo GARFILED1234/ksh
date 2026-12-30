@@ -23,47 +23,62 @@ nodes = pd.read_csv(A_DATA / "nodes.csv")
 edges = pd.read_csv(A_DATA / "edges.csv")
 print(f"加载 A 处理后数据：{len(nodes)} 个节点，{len(edges)} 条边")
 
+# 2. 按班级分别进行 Louvain 社区检测
+# 与 A/C 的班级内网络口径一致；互相提名按两条边计权
 G = nx.DiGraph()
 G.add_nodes_from(nodes.uid)
 G.add_edges_from(zip(edges.source, edges.target))
-UG = G.to_undirected()
+UG = nx.Graph()
+UG.add_nodes_from(nodes.uid)
+for u, v in zip(edges.source, edges.target):
+    if UG.has_edge(u, v):
+        UG[u][v]["weight"] += 1
+    else:
+        UG.add_edge(u, v, weight=1)
 
-# 2. Louvain 社区检测（固定随机种子）
-print("\n[社区检测] Louvain 算法 (random_state=42)")
-
-partition = community_louvain.best_partition(UG, random_state=42)
-n_comm = len(set(partition.values()))
-sizes = pd.Series(partition).value_counts()
-modularity = community_louvain.modularity(partition, UG)
-print(f"  社区数 = {n_comm}，规模范围 {sizes.min()}–{sizes.max()}，中位数 {int(sizes.median())}")
-print(f"  模块度 Q = {modularity:.4f}")
-
-# 稳定性检查：多个随机种子重复检测
-print("  稳定性检查（10 个随机种子）...")
-partitions = []
-for seed in range(10):
-    p = community_louvain.best_partition(UG, random_state=seed)
-    partitions.append(p)
-
+partition = {}
 ari_scores = []
-for i in range(len(partitions)):
-    for j in range(i + 1, len(partitions)):
+modularity_rows = []
+for class_id, group in nodes.groupby("class_id"):
+    members = list(group.uid)
+    sub = UG.subgraph(members).copy()
+    active = sub.subgraph([u for u in sub if sub.degree(u) > 0]).copy()
+    if active.number_of_nodes() == 0:
+        continue
+    part = community_louvain.best_partition(active, weight="weight", random_state=42)
+    # 社区编号在班级内从 1 开始，格式与 A/C 一致
+    remap = {old: i for i, old in enumerate(
+        sorted(set(part.values()), key=lambda x: min(u for u in part if part[u] == x)), 1
+    )}
+    partition.update({u: f"C{int(class_id)}-{remap[c]}" for u, c in part.items()})
+    q = community_louvain.modularity(part, active, weight="weight")
+    modularity_rows.append({"class_id": class_id, "社区数": len(remap), "模块度": q,
+                            "参与社区节点数": active.number_of_nodes()})
+
+    # 多随机种子 ARI，检查同一班级内划分稳定性
+    base_labels = [part[u] for u in sorted(active.nodes())]
+    for seed in range(10):
+        other = community_louvain.best_partition(active, weight="weight", random_state=seed)
         ari_scores.append(adjusted_rand_score(
-            list(partitions[i].values()),
-            list(partitions[j].values())))
+            base_labels, [other[u] for u in sorted(active.nodes())]
+        ))
 
-print(f"  两两 ARI 均值 = {np.mean(ari_scores):.4f}，范围 [{np.min(ari_scores):.4f}, {np.max(ari_scores):.4f}]")
-
-nodes["community"] = nodes.uid.map(partition).astype("Int64")
-
-comm_out = nodes[["uid", "community"]].dropna(subset=["community"])
-comm_out["community"] = comm_out["community"].astype(int)
+nodes["community"] = nodes.uid.map(partition)
+comm_out = nodes[["uid", "community"]].copy()
 comm_out.to_csv(OUT / "communities_B.csv", index=False, encoding="utf-8-sig")
+# A 的问题一脚本会读取此文件；不改 A 原始 nodes/network 文件
 comm_out.to_csv(A_DATA / "communities_B.csv", index=False, encoding="utf-8-sig")
-print(f"  已导出 {len(comm_out)} 个节点到 communities_B.csv")
+pd.DataFrame(modularity_rows).to_csv(
+    OUT / "community_summary_B.csv", index=False, encoding="utf-8-sig"
+)
+print(f"  社区划分：{len(partition)} 个非孤立节点，{len(modularity_rows)} 个班级")
+if ari_scores:
+    print(f"  多随机种子 ARI 均值={np.mean(ari_scores):.4f}，"
+          f"范围=[{np.min(ari_scores):.4f}, {np.max(ari_scores):.4f}]")
 
 # 3. 偏差字段
 valid = nodes[nodes.perceived_popularity.notna() & nodes.perceived_decile.notna()].copy()
+valid = valid.replace([np.inf, -np.inf], np.nan)
 print(f"\n[偏差样本] {len(valid)} 人有感知数据")
 
 valid["deg_group"] = pd.cut(
@@ -96,35 +111,28 @@ bias_cent = np.array([
     for u in sub_nodes
 ])
 
-mask = ~np.isnan(bias_pop) & ~np.isnan(bias_cent)
+mask = np.isfinite(bias_pop) & np.isfinite(bias_cent)
 adj_v, bp_v, bc_v = adj[mask][:, mask], bias_pop[mask], bias_cent[mask]
 print(f"  有效网络节点：{mask.sum()}")
 
 
-def edge_diffs(adj_mat, vals):
-    n = len(vals)
-    diffs = []
-    for i in range(n):
-        for j in range(i + 1, n):
-            if adj_mat[i, j]:
-                diffs.append(abs(float(vals[i]) - float(vals[j])))
-    return np.mean(diffs)
+edge_i, edge_j = np.where(np.triu(adj_v, 1) > 0)
+def edge_diffs(vals):
+    if len(edge_i) == 0:
+        return np.nan
+    return float(np.mean(np.abs(vals[edge_i] - vals[edge_j])))
 
-
-obs_pop = edge_diffs(adj_v, bp_v)
-obs_cent = edge_diffs(adj_v, bc_v)
+obs_pop = edge_diffs(bp_v)
+obs_cent = edge_diffs(bc_v)
 
 # 全局置换检验 500 次
 rand_pop, rand_cent = [], []
 for _ in range(500):
-    rp = RNG.permutation(bp_v)
-    rc = RNG.permutation(bc_v)
-    rand_pop.append(edge_diffs(adj_v, rp))
-    rand_cent.append(edge_diffs(adj_v, rc))
+    rand_pop.append(edge_diffs(RNG.permutation(bp_v)))
+    rand_cent.append(edge_diffs(RNG.permutation(bc_v)))
 
-# 加一修正的 p 值
-p_pop = (np.sum(np.array(rand_pop) <= obs_pop) + 1) / (500 + 1)
-p_cent = (np.sum(np.array(rand_cent) <= obs_cent) + 1) / (500 + 1)
+p_pop = (np.sum(np.asarray(rand_pop) <= obs_pop) + 1) / 501
+p_cent = (np.sum(np.asarray(rand_cent) <= obs_cent) + 1) / 501
 
 print(f"  流行度偏差：朋友间差异 {obs_pop:.3f}，随机期望 {np.mean(rand_pop):.3f}，p = {p_pop:.4f}"
       + ("  *" if p_pop < 0.05 else ""))
@@ -138,6 +146,8 @@ class_ids = [
     for u in sub_nodes
 ]
 class_ids = np.array(class_ids)[mask]
+class_ids = np.asarray(class_ids)
+class_ids = np.where(pd.isna(class_ids), -1, class_ids)
 
 rand_cent_within = []
 for _ in range(500):
@@ -172,16 +182,14 @@ print("\n[自拟问题3] 偏差双重性")
 r_dual, p_dual = spearmanr(valid.bias_popularity, valid.bias_betweenness)
 print(f"  流行度偏差 vs 中心性偏差：r = {r_dual:.4f}，p = {p_dual:.4f}")
 
-valid["pop_type"] = pd.cut(
-    valid.bias_popularity,
-    bins=[-100, -0.5, 0.5, 100],
-    labels=["低估", "准确", "高估"]
-)
-valid["cent_type"] = pd.cut(
-    valid.bias_betweenness,
-    bins=[-100, -0.5, 0.5, 100],
-    labels=["低估", "准确", "高估"]
-)
+def bias_type(values):
+    return pd.Series(np.select(
+        [values <= -0.5, values >= 0.5],
+        ["低估", "高估"], default="准确"
+    ), index=values.index, dtype="object")
+
+valid["pop_type"] = bias_type(valid.bias_popularity)
+valid["cent_type"] = bias_type(valid.bias_betweenness)
 
 ct = pd.crosstab(valid.pop_type, valid.cent_type)
 consistent = np.diag(ct.values).sum() / ct.values.sum()
@@ -199,19 +207,27 @@ for grp in ["0(无入度)", "1-2(低)", "3-4(中)", "5+(高)"]:
     bo = ((sub.pop_type == "高估") & (sub.cent_type == "高估")).sum()
     not_bo = len(sub) - bo
     contingency_data.append([bo, not_bo])
-    print(f"    {grp}：n = {len(sub)}，同高估 = {bo} 人 ({bo / len(sub):.1%})")
+    rate = bo / len(sub) if len(sub) else np.nan
+    print(f"    {grp}：n = {len(sub)}，同高估 = {bo} 人 ({rate:.1%})")
 
+contingency_data = np.asarray(contingency_data)
+contingency_data = contingency_data[contingency_data.sum(axis=1) > 0]
 chi2, p_chi, _, _ = chi2_contingency(contingency_data)
 p_str = "< 0.001" if p_chi < 0.001 else f"= {p_chi:.4f}"
 print(f"  卡方检验（组间同高估比例差异）：chi2 = {chi2:.2f}，p {p_str}")
 
 # 6. 导出
 print("\n[导出] 可视化数据")
-viz = valid[[
-    "uid", "class_id", "community", "indegree",
-    "bias_popularity", "bias_betweenness",
-    "dec_betweenness", "deg_group"
-]].copy()
+viz_cols = [
+    "uid", "class_id", "community", "indegree", "degree",
+    "perceived_decile", "bias_popularity",
+    "dec_degree", "bias_degree",
+    "dec_betweenness", "bias_betweenness",
+    "dec_closeness", "bias_closeness",
+    "dec_eigenvector", "bias_eigenvector",
+    "dec_pagerank", "deg_group"
+]
+viz = valid[[c for c in viz_cols if c in valid.columns]].copy()
 
 viz.to_csv(OUT / "nodes_bias.csv", index=False, encoding="utf-8-sig")
 print(f"  已导出 {len(viz)} 行到 nodes_bias.csv")
