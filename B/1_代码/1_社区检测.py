@@ -156,7 +156,7 @@ for _ in range(500):
         idx = np.where(class_ids == c)[0]
         if len(idx) > 1:
             rc[idx] = RNG.permutation(rc[idx])
-    rand_cent_within.append(edge_diffs(adj_v, rc))
+    rand_cent_within.append(edge_diffs(rc))
 
 p_cent_within = (np.sum(np.array(rand_cent_within) <= obs_cent) + 1) / (500 + 1)
 print(f"    中心性偏差（班级内置换）：p = {p_cent_within:.4f}")
