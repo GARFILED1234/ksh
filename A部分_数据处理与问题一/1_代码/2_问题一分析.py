@@ -21,7 +21,7 @@ BASE = Path(__file__).resolve().parents[1]; D, R = BASE / "2_处理后数据", B
 rng = np.random.default_rng(2026); N = 5000
 n = pd.read_csv(D / "nodes.csv"); e = pd.read_csv(D / "edges.csv"); cls = pd.read_csv(D / "classes.csv").set_index("class_id")
 f_b = D / "communities_B.csv"
-if f_b.exists(): n["community"] = n.uid.map(pd.read_csv(f_b).set_index("uid").community); src = "B 的最终社区（Leiden）"
+if f_b.exists(): n["community"] = n.uid.map(pd.read_csv(f_b).set_index("uid").community); src = "B 的最终社区（Louvain）"
 else: n["community"] = n.community_tmp; src = "临时社区标签（贪心模块度）"
 print("社区来源：", src); out = {}
 
