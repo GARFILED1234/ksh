@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<title>自我感知中心性 — роль C（C 角色）</title>
+<title>自我感知中心性</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 <style>
   body{font-family:-apple-system,Arial,sans-serif;margin:12px;background:#fafafa}
@@ -24,7 +24,7 @@
 </style>
 </head>
 <body>
-<h1>Воспринимаемая vs реальная центральность (роль C)（感知中心性与实际中心性（C 角色））</h1>
+<h1>Воспринимаемая vs реальная центральность（感知中心性与实际中心性）</h1>
 
 <div class="controls">
   <label>Класс（班级）: <select id="cls"></select></label>
@@ -297,17 +297,12 @@ function render(){
     }, true);
   } catch (e) { document.getElementById('err').textContent += '\ntreemap: ' + e; }
 
-  // 原始 eigenvector 列仅 6 班有可比较的非恒定值；其他班级展示班内重算结果，不作无效相关性判断
+  // 本页展示按班级网络重新计算的特征向量中心性；原始列的可比性在数据核对记录中单独报告。
   const errEl = document.getElementById('err');
   const hasRenderError = errEl.textContent.startsWith('JS') ||
     errEl.textContent.includes('graph:') || errEl.textContent.includes('scatter:') ||
     errEl.textContent.includes('treemap:');
-  if (!hasRenderError && metric === 'eigenvector' && cls !== 6) {
-    errEl.textContent =
-      '说明：该班级原始数据中的特征向量值为零或缺失，无法与原始排名计算有效相关性。当前展示的是根据本班网络重新计算的特征向量中心性，请勿将其解释为与原始排名呈负相关。';
-  } else if (!hasRenderError) {
-    errEl.textContent = '';
-  }
+  if (!hasRenderError) errEl.textContent = '';
 }
 
 // ===== ЛИНКИНГ =====
