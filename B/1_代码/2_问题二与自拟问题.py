@@ -39,7 +39,10 @@ def kw_test(data, group_col, value_col, min_n=5):
     groups = [g for g in groups if len(g) >= min_n]
     if len(groups) < 2 or sum(map(len, groups)) <= len(groups):
         return None
-    h, p = kruskal(*groups)
+    try:
+        h, p = kruskal(*groups)
+    except ValueError:
+        return None
     n, k = sum(map(len, groups)), len(groups)
     # Kruskal-Wallis epsilon squared
     eps = max(0.0, (h - k + 1) / (n - k)) if n > k else np.nan
