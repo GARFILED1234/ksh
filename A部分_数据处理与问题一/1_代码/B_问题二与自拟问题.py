@@ -17,14 +17,30 @@ OUT = BASE / "4_B部分结果"
 OUT.mkdir(parents=True, exist_ok=True)
 RNG = np.random.default_rng(42)
 sns.set_style("whitegrid")
-# 优先使用 Windows 常见中文字体，避免图表中文缺字
-available_fonts = {font.name for font in font_manager.fontManager.ttflist}
-cjk_candidates = ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Arial Unicode MS"]
-selected_font = next((name for name in cjk_candidates if name in available_fonts), None)
-if selected_font:
-    plt.rcParams["font.sans-serif"] = [selected_font, "DejaVu Sans"]
-else:
-    plt.rcParams["font.sans-serif"] = ["DejaVu Sans"]
+# 显式注册 Windows 中文字体文件，避免字体缓存/默认 Arial 导致中文缺字
+font_candidates = [
+    (Path(r"C:\\Windows\\Fonts\\msyh.ttc"), "Microsoft YaHei"),
+    (Path(r"C:\\Windows\\Fonts\\simhei.ttf"), "SimHei"),
+    (Path(r"C:\\Windows\\Fonts\\simsun.ttc"), "SimSun"),
+]
+selected_font = None
+for font_path, font_name in font_candidates:
+    if font_path.exists():
+        try:
+            font_manager.fontManager.addfont(str(font_path))
+            selected_font = font_manager.FontProperties(fname=str(font_path)).get_name()
+            break
+        except Exception:
+            continue
+if selected_font is None:
+    available_fonts = {font.name for font in font_manager.fontManager.ttflist}
+    selected_font = next(
+        (name for name in ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "Arial Unicode MS"]
+         if name in available_fonts),
+        "DejaVu Sans"
+    )
+plt.rcParams["font.family"] = selected_font
+plt.rcParams["font.sans-serif"] = [selected_font, "DejaVu Sans"]
 plt.rcParams["axes.unicode_minus"] = False
 
 # 1. 读取 A 数据和 B 的社区结果
@@ -215,8 +231,7 @@ plot_cols = [f"bias_{m}" for m, _ in metrics if f"bias_{m}" in valid]
 plot_labels = [label for m, label in metrics if f"bias_{m}" in valid]
 if plot_cols:
     sns.boxplot(data=valid[plot_cols], ax=axes[1])
-    axes[1].set_xticks(range(len(plot_labels)))
-    axes[1].set_xticklabels(plot_labels, rotation=25)
+    axes[1].set_xticks(range(len(plot_labels)), labels=plot_labels, rotation=25)
     axes[1].set_ylabel("感知值－实际值")
     axes[1].set_title("不同中心性指标的偏差分布")
 plt.tight_layout()
