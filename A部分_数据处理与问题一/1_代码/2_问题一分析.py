@@ -98,7 +98,7 @@ for sd in range(100):
 N = 5000; LP = pd.DataFrame(runs).drop(columns="检验"); LP.round(8).to_csv(R / "表5附_标签传播100次.csv", index=False, encoding="utf-8-sig")
 rg = lambda c: f"{LP[c].min():.2f} 到 {LP[c].max():.2f}"
 print("标签传播 100 次：实际差", rg("实际差（班内）"), "，感知差", rg("感知差（班内）"), "，感知差 p<0.05 的次数", int((LP["感知差p"] < .05).sum()))
-rows = [summary("主结果（Leiden）", K, "bridge"), summary("换成贪心模块度算法", K, "bridge_gr"), {"检验": "换成标签传播算法（100 次取中位数）", **LP.median().to_dict()}, summary("只看参与率 80% 以上的班", K[hi], "bridge")]
+rows = [summary("主结果（Louvain）", K, "bridge"), summary("换成贪心模块度算法", K, "bridge_gr"), {"检验": "换成标签传播算法（100 次取中位数）", **LP.median().to_dict()}, summary("只看参与率 80% 以上的班", K[hi], "bridge")]
 T5 = pd.DataFrame(rows).round(8); T5.to_csv(R / "表5_跨社区联系.csv", index=False, encoding="utf-8-sig"); print(T5.T.to_string())
 
 # ---------- 5. 稳健性：未参与者不能提名别人，可能压低实际入度 ----------
