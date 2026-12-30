@@ -80,17 +80,20 @@ let sel = null;           // выбранный uid
 const SHAPES = ['circle','rect','triangle','diamond','pin','roundRect','arrow','square'];
 
 // --- загрузка с перебором путей ---
-const PATHS = [
-  'A部分_数据处理与问题一/2_处理后数据/network.json',
-  '2_处理后数据/network.json',
-  '../A部分_数据处理与问题一/2_处理后数据/network.json'
-];
-(function load(i){
-  if (i >= PATHS.length) { document.getElementById('err').textContent = 'network.json не найден'; return; }
-  fetch(PATHS[i]).then(r => { if (!r.ok) throw 0; return r.json(); })
-    .then(d => { NODES = d.nodes; LINKS = d.links; init(); })
-    .catch(() => load(i + 1));
-})(0);
+const DATA_PATH = '../../A部分_数据处理与问题一/2_处理后数据/';
+Promise.all([
+  fetch(DATA_PATH + 'network.json').then(r => { if (!r.ok) throw new Error('network.json 加载失败'); return r.json(); }),
+  fetch(DATA_PATH + 'communities_B.csv').then(r => { if (!r.ok) throw new Error('communities_B.csv 尚未生成，请先运行 B 社区检测脚本'); return r.text(); })
+]).then(([d, csv]) => {
+  const rows = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  const map = new Map(rows.slice(1).map(line => {
+    const [uid, community] = line.split(',');
+    return [uid, community || null];
+  }));
+  NODES = d.nodes.map(n => ({...n, community: map.has(n.uid) ? map.get(n.uid) : null}));
+  LINKS = d.links;
+  init();
+}).catch(e => { document.getElementById('err').textContent = e.message; });
 
 function biasColor(b){
   if (b === null || b === undefined) return 'rgba(255,255,255,0)';
