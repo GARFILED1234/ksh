@@ -173,7 +173,7 @@ check("均值与标准差与论文一致",
       (round(pp.mean(), 2), round(pp.std(), 2), round(pc.mean(), 2), round(pc.std(), 2)) == (3.13, 2.15, 5.74, 2.72),
       "参与者人气 3.13 (2.15)，中心性十分位 5.74 (2.72)")
 
-nodes = nodes.drop(columns=["eigen_raw"])
+
 nodes.to_csv(OUT / "nodes.csv", index=False, encoding="utf-8-sig", float_format="%.10g")
 edges.to_csv(OUT / "edges.csv", index=False, encoding="utf-8-sig")
 classes.to_csv(OUT / "classes.csv", index=False, encoding="utf-8-sig")
