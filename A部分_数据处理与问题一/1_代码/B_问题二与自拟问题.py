@@ -52,8 +52,13 @@ nodes = nodes.merge(
     on="uid", how="left"
 )
 nodes = nodes.replace([np.inf, -np.inf], np.nan)
-valid = nodes[(nodes["participant"] == 1) & nodes["perceived_popularity"].notna()].copy()
-print(f"有效参与者：{len(valid)} 人；班级数：{valid.class_id.nunique()}")
+participants = nodes[nodes["participant"] == 1].copy()
+# 人气与中心性存在不同缺失模式，分别使用各自的有效样本，避免误删仅缺少人气感知的中心性样本。
+valid_pop = participants[participants["perceived_popularity"].notna()].copy()
+valid_cent = participants[participants["perceived_decile"].notna()].copy()
+valid_both = participants.dropna(subset=["bias_popularity", "bias_betweenness"]).copy()
+valid_both = valid_both[np.isfinite(valid_both[["bias_popularity", "bias_betweenness"]]).all(axis=1)].copy()
+print(f"有效参与者：人气 {len(valid_pop)} 人；中心性 {len(valid_cent)} 人；两类偏差共同有效 {len(valid_both)} 人；班级数：{participants.class_id.nunique()}")
 
 # 2. Kruskal-Wallis 组间检验和效应量
 def kw_test(data, group_col, value_col, min_n=5):
@@ -81,7 +86,8 @@ for group_col, group_name in [("class_id", "班级"), ("community_louvain", "Lou
         ("bias_popularity", "流行度偏差"),
         ("bias_betweenness", "介数偏差")
     ]:
-        result = kw_test(valid, group_col, value_col)
+        analysis_data = valid_pop if value_col == "bias_popularity" else valid_cent
+        result = kw_test(analysis_data, group_col, value_col)
         if result is None:
             print(f"{group_name}—{value_name}：有效分组不足，未执行检验")
         else:
@@ -89,8 +95,8 @@ for group_col, group_name in [("class_id", "班级"), ("community_louvain", "Lou
 
 # 性别：Mann-Whitney U 检验比较分布，不解释为均值检验
 print("\n性别差异（流行度偏差）")
-male = valid.loc[valid.female == 0, "bias_popularity"].dropna()
-female = valid.loc[valid.female == 1, "bias_popularity"].dropna()
+male = valid_pop.loc[valid_pop.female == 0, "bias_popularity"].dropna()
+female = valid_pop.loc[valid_pop.female == 1, "bias_popularity"].dropna()
 if len(male) and len(female):
     u, p = mannwhitneyu(male, female, alternative="two-sided")
     print(f"U={u:.1f}, p={p:.4f}; 男 n={len(male)}, 中位数={male.median():.3f}, 均值={male.mean():.3f}; "
@@ -107,9 +113,9 @@ metrics = [
 corr_rows = []
 for metric, label in metrics:
     dec_col = f"dec_{metric}"
-    if dec_col not in valid or "perceived_decile" not in valid:
+    if dec_col not in valid_cent or "perceived_decile" not in valid_cent:
         continue
-    pair = valid[[dec_col, "perceived_decile"]].dropna()
+    pair = valid_cent[[dec_col, "perceived_decile"]].dropna()
     if len(pair) < 3 or pair[dec_col].nunique() < 2 or pair.perceived_decile.nunique() < 2:
         r, p = np.nan, np.nan
     else:
@@ -143,9 +149,9 @@ def bias_label(x):
     return np.select([x <= -0.5, x >= 0.5], ["低估", "高估"], default="准确")
 
 agree_rows = []
-bias_metrics = [(m, label) for m, label in metrics if f"bias_{m}" in valid]
+bias_metrics = [(m, label) for m, label in metrics if f"bias_{m}" in valid_cent]
 for (m1, l1), (m2, l2) in combinations(bias_metrics, 2):
-    pair = valid[[f"bias_{m1}", f"bias_{m2}"]].dropna()
+    pair = valid_cent[[f"bias_{m1}", f"bias_{m2}"]].dropna()
     if pair.empty:
         continue
     a = bias_label(pair[f"bias_{m1}"].to_numpy())
@@ -160,7 +166,7 @@ if not agree.empty:
 
 # Bootstrap：个体层面重抽样，未处理班级和网络依赖，区间仅作探索性参考
 print("\nBootstrap：感知中心性与介数十分位的 Spearman 相关")
-boot_data = valid[["dec_betweenness", "perceived_decile"]].dropna()
+boot_data = valid_cent[["dec_betweenness", "perceived_decile"]].dropna()
 boot_data = boot_data[np.isfinite(boot_data).all(axis=1)]
 if len(boot_data) >= 3:
     observed, _ = spearmanr(boot_data.iloc[:, 0], boot_data.iloc[:, 1])
@@ -180,7 +186,7 @@ if len(boot_data) >= 3:
         print("有效重抽样不足，无法计算置信区间")
 
 # 4. 两类偏差是否一致，以及入度组的同时高估比例
-dual = valid[["bias_popularity", "bias_betweenness"]].dropna()
+dual = valid_both[["bias_popularity", "bias_betweenness"]].dropna()
 dual = dual[np.isfinite(dual).all(axis=1)]
 if len(dual):
     r_dual, p_dual = spearmanr(dual.bias_popularity, dual.bias_betweenness)
@@ -191,8 +197,7 @@ if len(dual):
           f"共同低估={np.sum((pop_type=='低估') & (cent_type=='低估'))}")
 
 # 同时高估仅使用两项偏差均有效的共同样本，避免将缺失值误判为“未同时高估”
-dual_valid = valid.dropna(subset=["bias_popularity", "bias_betweenness"]).copy()
-dual_valid = dual_valid[np.isfinite(dual_valid[["bias_popularity", "bias_betweenness"]]).all(axis=1)].copy()
+dual_valid = valid_both.copy()
 dual_valid["入度组"] = pd.cut(
     dual_valid.indegree, bins=[-0.5, 0.5, 2.5, 4.5, np.inf],
     labels=["0（无入度）", "1—2（低）", "3—4（中）", "5+（高）"]
@@ -228,10 +233,10 @@ if not corr.empty:
     axes[0].set_ylabel("Spearman 相关系数")
     axes[0].set_title("感知中心性与实际中心性")
     axes[0].tick_params(axis="x", rotation=25)
-plot_cols = [f"bias_{m}" for m, _ in metrics if f"bias_{m}" in valid]
-plot_labels = [label for m, label in metrics if f"bias_{m}" in valid]
+plot_cols = [f"bias_{m}" for m, _ in metrics if f"bias_{m}" in valid_cent]
+plot_labels = [label for m, label in metrics if f"bias_{m}" in valid_cent]
 if plot_cols:
-    sns.boxplot(data=valid[plot_cols], ax=axes[1])
+    sns.boxplot(data=valid_cent[plot_cols], ax=axes[1])
     axes[1].set_xticks(range(len(plot_labels)), labels=plot_labels, rotation=25)
     axes[1].set_ylabel("感知值－实际值")
     axes[1].set_title("不同中心性指标的偏差分布")
@@ -247,6 +252,6 @@ export_cols = [
     "dec_closeness", "bias_closeness", "dec_eigenvector", "bias_eigenvector",
     "dec_pagerank"
 ]
-export_cols = [c for c in export_cols if c in valid.columns]
-valid[export_cols].to_csv(OUT / "nodes_bias.csv", index=False, encoding="utf-8-sig")
-print(f"\n已导出 nodes_bias.csv（{len(valid)} 行）及分析表格、图表。")
+export_cols = [c for c in export_cols if c in valid_pop.columns]
+valid_pop[export_cols].to_csv(OUT / "nodes_bias.csv", index=False, encoding="utf-8-sig")
+print(f"\n已导出 nodes_bias.csv（{len(valid_pop)} 行）及分析表格、图表。")
