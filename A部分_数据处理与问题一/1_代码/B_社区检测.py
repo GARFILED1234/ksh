@@ -25,7 +25,7 @@ edges = pd.read_csv(A_DATA / "edges.csv")
 print(f"加载处理后数据：{len(nodes)} 个节点，{len(edges)} 条边")
 
 # 2. 按班级分别进行 Louvain 社区检测
-# 与 A/C 的班级内网络口径一致；互相提名按两条边计权
+# 与其他分析程序的班级内网络口径一致；互相提名按两条边计权
 G = nx.DiGraph()
 G.add_nodes_from(nodes.uid)
 G.add_edges_from(zip(edges.source, edges.target))
@@ -47,7 +47,7 @@ for class_id, group in nodes.groupby("class_id"):
     if active.number_of_nodes() == 0:
         continue
     part = community_louvain.best_partition(active, weight="weight", random_state=42)
-    # 社区编号在班级内从 1 开始，格式与 A/C 一致
+    # 社区编号在班级内从 1 开始，采用统一标签格式
     remap = {old: i for i, old in enumerate(
         sorted(set(part.values()), key=lambda x: min(u for u in part if part[u] == x)), 1
     )}
