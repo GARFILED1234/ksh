@@ -43,8 +43,8 @@
   <button id="reset">Сбросить выделение</button>
 </div>
 
-<div class="legend">编码: <span class="dot" style="background:#c62828"></span>高估 (завысил, bias&gt;0)
- <span class="dot" style="background:#1565c0"></span>低估 (занизил, bias&lt;0)
+<div class="legend">编码: <span class="dot" style="background:#c62828"></span>高估 (bias≥0.5)
+ <span class="dot" style="background:#1565c0"></span>低估 (bias≤-0.5)
  <span class="dot" style="background:#9e9e9e"></span>准确 (≈0)
  <span class="dot" style="background:#fff;border:1.5px dashed #666"></span>无感知值 (null, пунктир)
  | размер = |bias| | золотая рамка = выбранный узел (联动) | форма узла = сообщество</div>
@@ -157,7 +157,7 @@ function render(){
   const biases = nodes.map(n => n[biasCol]).filter(isNum).map(Number);
   document.getElementById('s_mean').textContent = biases.length ? (biases.reduce((a,b)=>a+b,0)/biases.length).toFixed(2) : '—';
   document.getElementById('s_med').textContent = biases.length ? [...biases].sort((a,b)=>a-b)[Math.floor(biases.length/2)] : '—';
-  document.getElementById('s_over').textContent = biases.length ? ((biases.filter(b=>b>0).length/biases.length*100).toFixed(0)+'%') : '—';
+  document.getElementById('s_over').textContent = biases.length ? ((biases.filter(b=>b>=0.5).length/biases.length*100).toFixed(0)+'%') : '—';
   document.getElementById('s_n').textContent = biases.length;
 
   // --- своя layout: сообщества = кластеры ---
