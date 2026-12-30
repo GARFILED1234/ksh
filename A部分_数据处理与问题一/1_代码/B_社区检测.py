@@ -137,6 +137,13 @@ p_cent = (np.sum(np.asarray(rand_cent) <= obs_cent) + 1) / 501
 
 print(f"  全局置换（未控制班级差异，仅作参照）：流行度 p = {p_pop:.4f}；中心性 p = {p_cent:.4f}")
 
+# 将有效节点映射回班级，供班级内置换使用
+class_ids = np.array([
+    bias_map.loc[u, "class_id"] if u in bias_map.index else np.nan
+    for u in sub_nodes
+])[mask]
+class_ids = np.where(pd.isna(class_ids), -1, class_ids)
+
 # 主要稳健性检验：在班级内置换，保持各班偏差分布不变，避免班级间均值差异造成混杂
 print("  班级内置换检验（流行度与中心性）...")
 rand_pop_within, rand_cent_within = [], []
@@ -153,28 +160,6 @@ p_pop_within = (np.sum(np.asarray(rand_pop_within) <= obs_pop) + 1) / 501
 p_cent_within = (np.sum(np.asarray(rand_cent_within) <= obs_cent) + 1) / 501
 print(f"    流行度偏差：观测差异={obs_pop:.3f}，班内随机期望={np.mean(rand_pop_within):.3f}，p={p_pop_within:.4f}")
 print(f"    中心性偏差：观测差异={obs_cent:.3f}，班内随机期望={np.mean(rand_cent_within):.3f}，p={p_cent_within:.4f}")
-
-# 保留原中心性班内置换核对，便于检查计算口径
-print("  中心性班级内置换核对...")
-class_ids = [
-    bias_map.loc[u, "class_id"] if u in bias_map.index else np.nan
-    for u in sub_nodes
-]
-class_ids = np.array(class_ids)[mask]
-class_ids = np.asarray(class_ids)
-class_ids = np.where(pd.isna(class_ids), -1, class_ids)
-
-rand_cent_within = []
-for _ in range(500):
-    rc = bc_v.copy()
-    for c in np.unique(class_ids):
-        idx = np.where(class_ids == c)[0]
-        if len(idx) > 1:
-            rc[idx] = RNG.permutation(rc[idx])
-    rand_cent_within.append(edge_diffs(rc))
-
-p_cent_within = (np.sum(np.array(rand_cent_within) <= obs_cent) + 1) / (500 + 1)
-print(f"    中心性偏差（班级内置换）：p = {p_cent_within:.4f}")
 
 # 邻居相关
 own_p, nb_p, own_c, nb_c = [], [], [], []
