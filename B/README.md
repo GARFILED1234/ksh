@@ -1,22 +1,32 @@
-# B部分：深入网络分析与稳健性检查
+# B 部分：社区检测、中心性分析与稳健性检验
 
 ## 目录
 
-- `1_代码/`：分析脚本
-  - `1_社区检测.py`：Louvain 社区检测（random_state=42，Q=0.901，ARI=0.972）、偏差网络聚类（置换检验）、偏差双重性（卡方检验）
-  - `2_问题二与自拟问题.py`：问题二（班级/社区偏差差异 + 效应量）、自拟问题1（分类一致性 + Bootstrap）、偏差-实际位置关系（置换检验控制数学耦合）、论文对照、图表
-- `2_分析结果/`：输出文件
-  - `communities_B.csv`：603 节点 Louvain 社区划分 → 给 A
-  - `nodes_bias.csv`：465 人偏差字段 → 给 C 可视化
-  - `fig_partB.png`：六合一分面图（300 dpi）
-  - `output_1_community.txt`：脚本1终端输出
-  - `output_2_question2.txt`：脚本2终端输出
-- `report_partB.md`：完整分析报告
+- `1_代码/1_社区检测.py`：按班级运行加权 Louvain；检验偏差的网络聚类和两类偏差的关系。
+- `1_代码/2_问题二与自拟问题.py`：班级/社区差异、多种中心性比较、Bootstrap、偏差分类一致性及入度组分析。
+- `2_分析结果/communities_B.csv`：B 的 Louvain 社区结果，字段为 `uid,community`，社区标签采用 `C班级-编号` 格式，供 A 的问题一脚本读取。
+- `2_分析结果/community_summary_B.csv`：各班级社区数、模块度和参与检测的节点数。
+- `2_分析结果/nodes_bias.csv`：节点偏差及中心性字段。
+- `2_分析结果/centrality_correlation_B.csv`、`centrality_agreement_B.csv`、`overestimation_by_degree_B.csv`：统计结果表。
+- `2_分析结果/fig_partB.png`：分析图表。
 
 ## 运行顺序
 
-A/1_数据处理.py → B/1_社区检测.py → A/2_问题一分析.py → B/2_问题二与自拟问题.py
+在仓库根目录执行：
 
-## 依赖
+```bash
+python "A部分_数据处理与问题一/1_代码/1_数据处理.py"
+python "B/1_代码/1_社区检测.py"
+python "A部分_数据处理与问题一/1_代码/2_问题一分析.py"
+python "B/1_代码/2_问题二与自拟问题.py"
+```
 
-pandas numpy networkx python-louvain scipy scikit-learn matplotlib seaborn
+## 口径说明
+
+1. 社区检测按班级分别进行，使用无向加权图；互相提名的关系计权为 2，社区编号在班级内生成。
+2. 偏差统一按“感知值－实际值”计算：小于等于 -0.5 为低估，大于等于 0.5 为高估，其余为准确，与 C 页面阈值一致。
+3. Degree、Betweenness、Closeness、Eigenvector 用于与 C 页面相同的四指标对照；PageRank 作为 B 的补充离线分析。
+4. Kruskal–Wallis 检验报告 epsilon-squared 效应量；性别比较使用 Mann–Whitney U，检验分布差异，不将其解释为均值检验。
+5. Bootstrap 仅使用有限值，并报告有效重抽样次数；多指标相关使用 Holm 方法校正。
+6. B 的 Louvain 结果写入 `B/2_分析结果/communities_B.csv`，并按 A 的既有接口写入 `A部分_数据处理与问题一/2_处理后数据/communities_B.csv`。不会覆盖 A 的 `nodes.csv`、`edges.csv` 或 `network.json`。
+7. C 页面当前直接读取 A 的 `network.json` 中的 `community` 字段，并未读取 B 的 Louvain 文件。因此 C 当前社区筛选仍展示 A 数据中的社区标签；要让 C 页面展示 B 的 Louvain 划分，需要 C 侧另行接入，不能仅靠修改 B 完成。
